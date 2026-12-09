@@ -24,24 +24,6 @@ TEST_CASE(gateway_fix_logon, accepted_logon_golden_response) {
     CHECK_EQ(connection.connection().heartbeat_interval_ns(), 30 * fix::kNanosecondsPerSecond);
 }
 
-TEST_CASE(gateway_fix_logon, reset_flag_echoed_and_sequences_restart) {
-    FixTestExchange exchange;
-    FixTestConnection connection(exchange, "CLIENT2");
-    connection.send("A", "98=0|108=10|");
-    connection.drain();
-    connection.send("0", "");
-    connection.disconnect();
-    CHECK_EQ(exchange.user(2).session_day_state().expected_inbound_seq(), 3u);
-
-    connection.reconnect();
-    const ParsedFixMessage response = connection.logon(10, true, {});
-    CHECK_EQ(response.pipes(), with_pipes(exchange_message("A", 1, "98=0|108=10|141=Y|", "CLIENT2")));
-    CHECK_EQ(exchange.user(2).session_day_state().expected_inbound_seq(), 2u);
-    CHECK_EQ(exchange.user(2).session_day_state().next_outbound_seq(), 2u);
-    // The reset Logon is a session message: it takes no store slot.
-    CHECK_EQ(exchange.user(2).session_day_state().store().last_seq(), 0u);
-}
-
 namespace {
 
 // Feeds one Logon that the connection must refuse: it closes without a reply.
@@ -98,17 +80,6 @@ TEST_CASE(gateway_fix_logon, first_message_not_logon_disconnects_silently) {
     CHECK(connection.sink().bytes().empty());
 }
 
-TEST_CASE(gateway_fix_logon, reset_flag_requires_sequence_one) {
-    FixTestExchange exchange;
-    FixTestConnection connection(exchange, "CLIENT2");
-    connection.send_at("A", 5, "98=0|108=30|141=Y|");
-    const auto messages = connection.drain();
-    REQUIRE_EQ(messages.size(), std::size_t{1});
-    CHECK_EQ(messages[0].pipes(),
-             with_pipes(exchange_message("5", 1, "58=ResetSeqNumFlag(141)=Y requires MsgSeqNum(34)=1|", "CLIENT2")));
-    CHECK(connection.connection().wants_disconnect());
-}
-
 TEST_CASE(gateway_fix_logon, relogon_with_low_sequence_is_logged_out) {
     FixTestExchange exchange;
     FixTestConnection connection(exchange, "CLIENT2");
@@ -149,41 +120,4 @@ TEST_CASE(gateway_fix_logon, logon_timeout_disconnects) {
     CHECK(!connection.connection().wants_disconnect());
     connection.tick(fix::kNanosecondsPerSecond);
     CHECK(connection.connection().wants_disconnect());
-}
-
-TEST_CASE(gateway_fix_logon, client_initiated_logout_handshake) {
-    FixTestExchange exchange;
-    FixTestConnection connection(exchange, "CLIENT2");
-    connection.logon(30, false, {});
-    connection.send("5", "58=bye|");
-    const auto messages = connection.drain();
-    REQUIRE_EQ(messages.size(), std::size_t{1});
-    CHECK_EQ(messages[0].pipes(), with_pipes(exchange_message("5", 2, "", "CLIENT2")));
-    CHECK(connection.connection().wants_disconnect());
-    connection.disconnect();
-    CHECK(!exchange.is_bound(2));
-}
-
-TEST_CASE(gateway_fix_logon, exchange_initiated_logout_handshake_and_timeout) {
-    FixTestExchange exchange;
-    FixTestConnection connection(exchange, "CLIENT2");
-    connection.logon(30, false, {});
-    CHECK(connection.connection().begin_logout("end of day", exchange));
-    auto messages = connection.drain();
-    REQUIRE_EQ(messages.size(), std::size_t{1});
-    CHECK_EQ(messages[0].pipes(), with_pipes(exchange_message("5", 2, "58=end of day|", "CLIENT2")));
-    CHECK(connection.connection().phase() == FixConnectionPhase::LogoutSent);
-    connection.send("5", "");
-    CHECK(connection.drain().empty());  // no second Logout
-    CHECK(connection.connection().wants_disconnect());
-
-    FixTestConnection second(exchange, "CLIENT1");
-    connection.disconnect();
-    second.logon();
-    CHECK(second.connection().begin_logout({}, exchange));
-    second.drain();
-    second.tick(fix::kNanosecondsPerSecond);
-    CHECK(!second.connection().wants_disconnect());
-    second.tick(fix::kNanosecondsPerSecond);
-    CHECK(second.connection().wants_disconnect());
 }

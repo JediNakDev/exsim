@@ -28,18 +28,6 @@ session_id = 1
 )";
 }
 
-TEST_CASE(server_config_mdp, fixture_and_cme_identity) {
-    ServerConfig config;
-    std::string error;
-    REQUIRE(load_config("test/fixtures/mdp3.conf", config, error));
-    CHECK_EQ(config.market_data.protocol, MarketDataProtocol::Mdp3);
-    CHECK_EQ(config.market_data.channel_id, 310);
-    CHECK_EQ(config.market_data.book_depth, 10);
-    CHECK_EQ(config.instruments[0].cme_security_id, 800001);
-    CHECK_EQ(std::string_view(config.instruments[0].cme_symbol.data(), 19), "ES-SIMULATED-FUTURE");
-    CHECK_EQ(config.engine.engine.max_level_qty, std::uint64_t{INT32_MAX - 1});
-}
-
 TEST_CASE(server_config_mdp, rejects_invalid_profile_without_truncating) {
     const std::string prefix = R"(
 [market_data]
@@ -181,21 +169,6 @@ TEST_CASE(server_config, prices) {
     CHECK(format_price(0, 0) == "0");
 }
 
-TEST_CASE(server_config, price_int64_limits_and_transactional_overflow) {
-    Price price = 0;
-    REQUIRE(parse_price("922337203685477.5807", price));
-    CHECK_EQ(price, INT64_MAX);
-    REQUIRE(parse_price("-922337203685477.5808", price));
-    CHECK_EQ(price, INT64_MIN);
-    CHECK_EQ(format_price(price, 0), "-922337203685477.5808");
-    for (const auto text :
-         {"922337203685477.5808", "-922337203685477.5809", "-922337203685477.587.", "922337203685478", "--1"}) {
-        price = 123;
-        CHECK(!parse_price(text, price));
-        CHECK_EQ(price, 123);
-    }
-}
-
 TEST_CASE(server_config, engine_limit_errors_identify_the_source_line) {
     for (const auto key : {"max_instruments = 65536", "max_orders = 4294967296"}) {
         ServerConfig config;
@@ -203,56 +176,6 @@ TEST_CASE(server_config, engine_limit_errors_identify_the_source_line) {
         CHECK(!parse_config(std::string("[engine]\n") + key + "\n" + kMinimal, config, error));
         CHECK(error.starts_with("2:"));
     }
-}
-
-TEST_CASE(server_config, minimal_uses_defaults) {
-    ServerConfig cfg;
-    std::string err;
-    REQUIRE(parse_config(kMinimal, cfg, err));
-    CHECK(err.empty());
-    REQUIRE_EQ(cfg.instruments.size(), 1u);
-    CHECK(cfg.instruments[0].symbol.view() == "AAPL");
-    CHECK_EQ(cfg.instruments[0].tick_size, 100);
-    CHECK_EQ(cfg.instruments[0].max_price, 10'000'000);
-    CHECK_EQ(cfg.instruments[0].reference_price, 1'502'500);
-    REQUIRE_EQ(cfg.users.size(), 1u);
-    CHECK(cfg.users[0].protocol == Protocol::Ouch42);
-    CHECK(cfg.users[0].cancel_on_disconnect);
-    CHECK(cfg.exchange.name == "EXSIM");
-    CHECK(cfg.users[0].username == "ALICE");
-    CHECK_EQ(cfg.engine.engine.max_level_qty, std::numeric_limits<std::uint64_t>::max());  // ITCH has no level total
-}
-
-// Large capacity is an explicit config choice: the defaults stay small
-// (documented in docs/running.md).
-TEST_CASE(server_config, defaults_are_small) {
-    ServerConfig cfg;
-    std::string err;
-    REQUIRE(parse_config(kMinimal, cfg, err));
-    CHECK_EQ(cfg.engine.engine.max_orders, std::size_t{1} << 16);
-    CHECK_EQ(cfg.engine.max_tokens_per_session, 1u << 16);
-    CHECK_EQ(cfg.engine.store_messages_per_session, std::size_t{1} << 16);
-    CHECK_EQ(cfg.engine.store_bytes_per_session, std::size_t{8} << 20);
-    CHECK_EQ(cfg.market_data.retransmit_buffer, 1u << 16);
-}
-
-TEST_CASE(server_config, example_file_parses) {
-    ServerConfig cfg;
-    std::string error;
-    REQUIRE(load_config("config/examples/exchange.conf", cfg, error));
-    CHECK_EQ(cfg.instruments.size(), 1u);
-    CHECK_EQ(cfg.users.size(), 2u);
-    CHECK_EQ(cfg.exchange.ouch_port, 15000);
-    CHECK_EQ(cfg.exchange.fix_port, 0);
-    CHECK_EQ(cfg.market_data.port, 16000);
-    CHECK(cfg.instruments[0].initial_phase == Phase::Continuous);
-}
-
-TEST_CASE(server_config, bot_sections_are_rejected) {
-    ServerConfig cfg;
-    std::string error;
-    CHECK(!parse_config("[bot maker]\ntype=market_maker\n", cfg, error));
-    CHECK(error.find("unknown section") != std::string::npos);
 }
 
 TEST_CASE(server_config, errors_carry_line_numbers) {

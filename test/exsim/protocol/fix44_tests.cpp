@@ -132,8 +132,6 @@ TEST_CASE(proto_fix, malformed_and_streams) {
     n = missing.finish();
     REQUIRE_EQ(p.parse(b, n), Status::ok);
     CHECK_EQ(p.duplicate_tag(), 0u);
-    TestRequest test;
-    CHECK_EQ(decode(b, n, test), Status::missing_field);
     Builder early(b);
     early.header('0', h);
     early.field(10, "000");

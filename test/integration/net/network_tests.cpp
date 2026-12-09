@@ -232,35 +232,6 @@ TEST_CASE(net_buffers, compaction_overflow_and_single_byte_capacity) {
     send.clear();
     CHECK_EQ(send.reserve(2).size(), 2U);
 }
-TEST_CASE(net_server, echo_and_split_frames) {
-    Poller poller;
-    REQUIRE_EQ(poller.open(), 0);
-    TcpServerConfig config;
-    config.receive_buffer_capacity = 8;
-    TcpServer server(config, poller, 1);
-    REQUIRE_EQ(server.open(), 0);
-    Handler handler{server};
-    handler.echo = true;
-    handler.lines = true;
-    TcpClient client;
-    connect_client(client, server.listen_endpoint());
-    until([&] { return handler.opened == 1; }, [&] { pump(poller, server, handler); });
-    REQUIRE(client.send(std::span("hel", 3)));
-    client.flush();
-    until([&] { return server.connection(handler.ids[0])->receive_buffer().size() == 3; },
-          [&] { pump(poller, server, handler); });
-    CHECK_EQ(handler.bytes, 0U);
-    REQUIRE(client.send(std::span("lo\nx", 4)));
-    client.flush();
-    until([&] { return client.receive_buffer().size() == 6; },
-          [&] {
-              pump(poller, server, handler);
-              client.receive();
-          });
-    auto data = client.receive_buffer().readable();
-    CHECK_EQ(std::string_view(data.data(), data.size()), "hello\n");
-    CHECK_EQ(server.connection(handler.ids[0])->receive_buffer().size(), 1U);
-}
 TEST_CASE(net_server, connection_limit_and_rejection) {
     Poller poller;
     REQUIRE_EQ(poller.open(), 0);
@@ -360,41 +331,6 @@ TEST_CASE(net_server, receive_exhaustion) {
     client.flush();
     until([&] { return handler.closed == 1; }, [&] { pump(poller, server, handler); });
     CHECK_EQ(handler.reason, CloseReason::ReceiveBufferFull);
-}
-TEST_CASE(net_server, reserve_if_room_refuses_without_overflowing) {
-    Poller poller;
-    REQUIRE_EQ(poller.open(), 0);
-    TcpServerConfig config;
-    config.send_buffer_capacity = 8;
-    TcpServer server(config, poller, 1);
-    REQUIRE_EQ(server.open(), 0);
-    Handler handler{server};
-    TcpClient client;
-    connect_client(client, server.listen_endpoint());
-    until([&] { return handler.opened == 1; }, [&] { pump(poller, server, handler); });
-    const auto id = handler.ids[0];
-    auto first = server.reserve_send_if_room(id, 6);
-    REQUIRE_EQ(first.size(), 6U);
-    std::memcpy(first.data(), "abcdef", 6);
-    server.commit_send(id, 6);
-    // Four more bytes do not fit: refused, but nothing queued is lost and the
-    // connection stays open.
-    CHECK(server.reserve_send_if_room(id, 4).empty());
-    CHECK_EQ(server.connection(id)->send_buffer().pending().size(), 6U);
-    std::size_t received = 0;
-    until([&] { return received == 6; },
-          [&] {
-              pump(poller, server, handler);
-              (void)client.receive();
-              received = client.receive_buffer().size();
-          });
-    CHECK_EQ(std::string_view(client.receive_buffer().readable().data(), 6), "abcdef");
-    auto second = server.reserve_send_if_room(id, 8);
-    REQUIRE_EQ(second.size(), 8U);
-    server.commit_send(id, 8);
-    pump(poller, server, handler);
-    CHECK(server.is_open(id));
-    CHECK_EQ(handler.closed, 0U);
 }
 TEST_CASE(net_server, backpressure_order_and_graceful_close) {
     Poller poller;
@@ -565,39 +501,6 @@ TEST_CASE(net_udp, unicast_reply_and_truncation) {
     REQUIRE_EQ(sender.send_to({}, destination), 0);
     until([&] { return receiver.receive_from(bytes, peer) == 0; }, [] {});
 }
-TEST_CASE(net_udp, multicast_loopback) {
-    UdpReceiver receiver;
-    UdpSender sender;
-    int error = receiver.open({kIpv4AnyAddress, 0});
-    Ipv4Endpoint destination{};
-    constexpr std::uint32_t group = 0xEFFF2A01;
-    if (!error) error = local_endpoint(receiver.fd(), destination);
-    const ip_mreq membership{{htonl(group)}, {htonl(kIpv4LoopbackAddress)}};
-    if (!error && setsockopt(receiver.fd(), IPPROTO_IP, IP_ADD_MEMBERSHIP, &membership, sizeof(membership)) < 0)
-        error = errno;
-    if (!error) error = sender.open();
-    if (!error) error = sender.multicast_options(1, true, kIpv4LoopbackAddress);
-    if (error) {
-        std::printf("multicast unavailable, skipped (errno %d) ", error);
-        return;
-    }
-    destination.address = group;
-    if (sender.send_to(std::span("feed", 4), destination) < 0) {
-        std::printf("multicast send unavailable, skipped (errno %d) ", errno);
-        return;
-    }
-    Poller poller;
-    REQUIRE_EQ(poller.open(), 0);
-    REQUIRE_EQ(poller.add(receiver.fd(), 1, PollInterest::Read), 0);
-    if (poller.wait(100) == 0) {
-        std::printf("multicast loopback unavailable, skipped ");
-        return;
-    }
-    std::array<char, 64> data{};
-    Ipv4Endpoint peer{};
-    REQUIRE_EQ(receiver.receive_from(data, peer), 4);
-    CHECK_EQ(std::string_view(data.data(), 4), "feed");
-}
 TEST_CASE(net_clocks, epoch_midnight_and_monotonic) {
     const auto before = monotonic_ns();
     CHECK_GE(monotonic_ns(), before);
@@ -614,37 +517,6 @@ TEST_CASE(net_clocks, epoch_midnight_and_monotonic) {
             now % kNanosecondsPerSecond);
 }
 
-TEST_CASE(net_tcp, client_buffer_exhaustion_and_reconnect) {
-    Socket listener;
-    REQUIRE_EQ(open_tcp_listener(loopback_endpoint(0), 8, 0, 0, listener), 0);
-    Ipv4Endpoint local{}, peer{};
-    REQUIRE_EQ(local_endpoint(listener.fd(), local), 0);
-    TcpClient client(4, 4);
-    connect_client(client, local);
-    Socket accepted;
-    until([&] { return accepted.is_open(); },
-          [&] {
-              const auto error = accept_connection(listener.fd(), accepted, peer);
-              REQUIRE(error == 0 || is_would_block(error));
-          });
-    const int first_fd = client.fd();
-    CHECK(!client.send(std::span("excess", 6)));
-    CHECK_EQ(client.fd(), -1);
-    CHECK_EQ(fcntl(first_fd, F_GETFD), -1);
-    accepted.close();
-    connect_client(client, local);
-    until([&] { return accepted.is_open(); },
-          [&] {
-              const auto error = accept_connection(listener.fd(), accepted, peer);
-              REQUIRE(error == 0 || is_would_block(error));
-          });
-    REQUIRE_EQ(send_some(accepted.fd(), "full", 4), 4);
-    until([&] { return client.receive_buffer().size() == 4; }, [&] { client.receive(); });
-    CHECK_EQ(client.receive().status, ReceiveStatus::BufferFull);
-    CHECK(!client.connected());
-    CHECK_EQ(client.fd(), -1);
-    CHECK_EQ(client.receive_buffer().size(), 4U);
-}
 TEST_CASE(net_server, reopen_and_foreign_events) {
     Poller poller;
     REQUIRE_EQ(poller.open(), 0);

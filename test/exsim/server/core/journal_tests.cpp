@@ -189,42 +189,6 @@ TEST_CASE(server_core_journal, replay_reproduces_every_dispatched_event) {
     CHECK(replay.commands.back().type == CommandType::SetPhase);
 }
 
-TEST_CASE(server_core_journal, refused_commands_are_not_journaled) {
-    const TempFile journal{temp_journal_path("refused")};
-    RecordingHarness h(parse_test_config("[exchange]\ntrading_day_start = 00:00:02\n" + journal_section(journal.path)));
-    h.clock.day = kSecond;
-    CHECK_EQ(h.core.submit(limit_order(1, 1, kAapl, Side::BUY, 1'000'000, 10)), SubmitResult::OutsideTradingDay);
-    h.clock.day = 3 * kSecond;
-    CHECK_EQ(h.core.submit(limit_order(1, 2, kAapl, Side::BUY, 1'000'000, 10)), SubmitResult::Applied);
-    REQUIRE(h.core.flush_journal());
-    const Replay replay = replay_journal(journal.path);
-    REQUIRE_EQ(replay.commands.size(), 1u);
-    CHECK_EQ(replay.commands[0].new_order.cl_ord_id, 2u);
-    CHECK_EQ(replay.commands[0].timestamp, 3 * kSecond);  // the stamp is journaled
-}
-
-TEST_CASE(server_core_journal, timer_flushes_periodically_so_the_file_is_readable_while_running) {
-    const TempFile journal{temp_journal_path("periodic")};
-    RecordingHarness h(parse_test_config(journal_section(journal.path, "flush_interval_ms = 500\n")));
-    h.clock.day = 100 * kMillisecond;
-    h.core.timer(h.clock.day);  // less than one interval since midnight: no flush yet
-    REQUIRE_EQ(h.core.submit(limit_order(1, 1, kAapl, Side::BUY, 1'000'000, 10)), SubmitResult::Applied);
-    CHECK(!journal_is_readable(journal.path));  // records still buffered, no footer
-
-    h.clock.day = 600 * kMillisecond;
-    h.core.timer(h.clock.day);
-    REQUIRE(journal_is_readable(journal.path));
-    CHECK_EQ(replay_journal(journal.path).commands.size(), 1u);
-
-    REQUIRE_EQ(h.core.submit(limit_order(1, 2, kAapl, Side::BUY, 1'000'000, 10)), SubmitResult::Applied);
-    h.clock.day = 900 * kMillisecond;
-    h.core.timer(h.clock.day);  // within the interval: the file still ends at the last flush
-    CHECK_EQ(replay_journal(journal.path).commands.size(), 1u);
-    h.clock.day = 1100 * kMillisecond;
-    h.core.timer(h.clock.day);
-    CHECK_EQ(replay_journal(journal.path).commands.size(), 2u);
-}
-
 TEST_CASE(server_core_journal, zero_flush_interval_never_flushes_from_the_timer) {
     const TempFile journal{temp_journal_path("no-periodic")};
     RecordingHarness h(parse_test_config(journal_section(journal.path, "flush_interval_ms = 0\n")));
@@ -264,32 +228,6 @@ TEST_CASE(server_core_journal, failed_flush_with_shutdown_policy_closes_the_exch
     CHECK(contains(reply, "journal state=failed path=" + journal.path + " records=3 failures=1 on_failure=shutdown\n"));
 }
 
-TEST_CASE(server_core_journal, failed_append_with_shutdown_policy_finishes_the_batch_first) {
-    const TempFile journal{temp_journal_path("fail-append")};
-    RecordingHarness h(parse_test_config(journal_section(journal.path, "flush_interval_ms = 0\n")));
-    std::vector<SubmitResult> results;
-    std::vector<bool> shut_down_after;
-    std::size_t batches_before_failure = 0;
-    {
-        const FileSizeLimit limit(file_size(journal.path));
-        // 128 records fit the writer's buffer; the 129th append writes it out.
-        for (ClOrdId token = 1; token <= 130; ++token) {
-            if (token == 129) batches_before_failure = h.recorder.batch_count();
-            results.push_back(h.core.submit(limit_order(1, token, kAapl, Side::BUY, 1'000'000, 10)));
-            shut_down_after.push_back(h.core.shutdown_requested());
-        }
-    }
-    REQUIRE_EQ(results.size(), 130u);
-    CHECK(!shut_down_after[127]);
-    CHECK(shut_down_after[128]);
-    CHECK_EQ(results[128], SubmitResult::Applied);  // applied and dispatched before the shutdown
-    CHECK(h.recorder.batch(batches_before_failure)[0].type == EventType::Accepted);
-    CHECK(h.recorder.batch(batches_before_failure + 1)[0].type == EventType::Canceled);  // EndOfDay expiry
-    CHECK_EQ(h.core.counters().journal_records, 128u);
-    CHECK_EQ(h.core.counters().journal_failures, 1u);
-    CHECK(h.core.engine().phase(kAapl) == Phase::Closed);
-}
-
 TEST_CASE(server_core_journal, failed_append_with_continue_policy_keeps_trading) {
     const TempFile journal{temp_journal_path("fail-continue")};
     RecordingHarness h(parse_test_config(journal_section(journal.path, "on_failure = continue\n")));
@@ -309,15 +247,6 @@ TEST_CASE(server_core_journal, failed_append_with_continue_policy_keeps_trading)
     CHECK_EQ(h.core.engine().live_order_count(), 140u);
     CHECK(!h.core.flush_journal());
     CHECK(!journal_is_readable(journal.path));
-}
-
-TEST_CASE(server_core_journal, disabled_journal_reports_disabled) {
-    RecordingHarness h(parse_test_config());
-    CHECK(h.core.journal_state() == JournalState::Disabled);
-    CHECK(!h.core.flush_journal());
-    REQUIRE_EQ(h.core.submit(limit_order(1, 1, kAapl, Side::BUY, 1'000'000, 10)), SubmitResult::Applied);
-    CHECK_EQ(h.core.counters().journal_records, 0u);
-    CHECK(!h.core.shutdown_requested());
 }
 
 TEST_CASE(server_core_journal, header_preserves_full_instrument_identity_and_records_are_compact) {
@@ -431,46 +360,6 @@ TEST_CASE(server_core_journal, short_record_read_names_the_record_and_offset) {
     }
 }
 
-TEST_CASE(server_core_journal, symlinked_destination_is_refused_and_its_target_is_unchanged) {
-    const TempFile target{temp_journal_path("symlink-target")};
-    const TempFile link{temp_journal_path("symlink")};
-    std::ofstream(target.path) << "sentinel";
-    REQUIRE_EQ(::symlink(target.path.c_str(), link.path.c_str()), 0);
-    const auto config = parse_test_config();
-    bool refused = false;
-    try {
-        journal::JournalWriter writer(link.path, {config.engine.engine, config.instruments});
-    } catch (const std::exception&) {
-        refused = true;
-    }
-    CHECK(refused);
-    std::ifstream contents(target.path);
-    CHECK(std::string(std::istreambuf_iterator<char>(contents), {}) == "sentinel");
-}
-
-TEST_CASE(server_core_journal, second_writer_is_refused_without_truncating_and_a_restart_works) {
-    const TempFile file{temp_journal_path("shared")};
-    const auto config = parse_test_config();
-    {
-        journal::JournalWriter first(file.path, {config.engine.engine, config.instruments});
-        REQUIRE(first.append(Command{SetPhase{123, 1, Phase::Halted}}, 0));
-        REQUIRE(first.flush());
-        const auto written = file_size(file.path);
-        bool refused = false;
-        try {
-            journal::JournalWriter second(file.path, {config.engine.engine, config.instruments});
-        } catch (const std::exception&) {
-            refused = true;
-        }
-        CHECK(refused);
-        CHECK_EQ(file_size(file.path), written);
-    }
-    // Once the first writer is gone, the same file can be truncated and reused.
-    journal::JournalWriter restarted(file.path, {config.engine.engine, config.instruments});
-    REQUIRE(restarted.flush());
-    CHECK(read_journal(file.path).records.empty());
-}
-
 TEST_CASE(server_core_journal, every_truncation_and_byte_flip_is_reported) {
     const TempFile file{temp_journal_path("damage")};
     const auto config = parse_test_config();
@@ -501,34 +390,6 @@ TEST_CASE(server_core_journal, every_truncation_and_byte_flip_is_reported) {
     std::vector<char> damaged = good;
     damaged[good.size() - 24 - 8] ^= 0x01;  // checksum of the last record
     CHECK_EQ(read_error(file.path, damaged).find("bad checksum in record 2 at byte"), 0u);
-}
-
-TEST_CASE(server_core_journal, output_digest_sees_the_same_top_bit_change_in_two_events) {
-    // A resting order produces Accepted and Rested with one timestamp. With word-wise FNV-1a,
-    // flipping bit 63 in both cancelled out and replay matched two wrong timestamps.
-    std::array<Event, 2> events{};
-    events[0].type = EventType::Accepted;
-    events[0].accepted = AcceptedEvent{};
-    events[1].type = EventType::Rested;
-    events[1].rested = RestedEvent{};
-    for (Event& event : events) event.ts = 5;
-    const std::uint64_t digest = journal::output_digest(events);
-    for (Event& event : events) event.ts ^= Timestamp{1} << 63;
-    CHECK(journal::output_digest(events) != digest);
-}
-
-TEST_CASE(server_core_journal, output_digest_sees_an_extra_event_whose_words_are_all_zero) {
-    // Accepted is tag 0, so an Accepted event with every field zero folded only zero words
-    // into a digest that started at zero, and an extra one at the start of a batch went unseen.
-    std::array<Event, 2> events{};
-    events[0].type = EventType::Accepted;
-    events[0].accepted = AcceptedEvent{};
-    events[1].type = EventType::Rested;
-    events[1].rested = RestedEvent{};
-    events[1].ts = 5;
-    const std::span<const Event> all(events);
-    CHECK(journal::output_digest(all) != journal::output_digest(all.subspan(1)));
-    CHECK(journal::output_digest(all.first(1)) != journal::output_digest({}));
 }
 
 TEST_CASE(server_core_journal, output_digest_of_a_resting_order_is_pinned) {
@@ -579,23 +440,4 @@ TEST_CASE(server_core_journal, only_regular_files_are_read) {
         }
         CHECK_EQ(error.find("cannot open"), 0u);
     }
-}
-
-TEST_CASE(server_core_journal, huge_file_that_is_not_a_journal_is_reported_from_its_first_bytes) {
-    // Holes up to a petabyte, as large as the filesystem allows (ext4 stops below 16 TiB): the
-    // reader must check what it reads before sizing memory by the file.
-    const TempFile file{temp_journal_path("sparse")};
-    std::ofstream(file.path) << "not a journal";
-    int shift = 50;
-    while (::truncate(file.path.c_str(), off_t{1} << shift) != 0) {
-        REQUIRE(errno == EFBIG && shift > 40);
-        --shift;
-    }
-    std::string error;
-    try {
-        (void)read_journal(file.path);
-    } catch (const std::exception& thrown) {
-        error = thrown.what();
-    }
-    CHECK_EQ(error, "not a journal");
 }

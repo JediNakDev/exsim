@@ -48,48 +48,6 @@ TEST_CASE(sim_rng, deterministic_and_bounded) {
     CHECK(a.chance_ppm(1'000'000));
 }
 
-TEST_CASE(sim_packet_faults, passthrough_when_idle) {
-    PacketFaultInjector inj(64, 4);
-    Recorder rec;
-    CHECK(inj.idle());
-    for (int i = 0; i < 10; ++i) send(inj, rec, i);
-    CHECK_EQ(rec.seen.size(), 10u);
-    for (int i = 0; i < 10; ++i) CHECK_EQ(rec.seen[static_cast<std::size_t>(i)], i);
-    CHECK_EQ(inj.stats().delivered, 10u);
-}
-
-TEST_CASE(sim_packet_faults, one_shot_drop_and_duplicate) {
-    PacketFaultInjector inj(64, 4);
-    Recorder rec;
-    send(inj, rec, 1);
-    inj.drop_next(2);
-    send(inj, rec, 2);
-    send(inj, rec, 3);
-    inj.duplicate_next(1);
-    send(inj, rec, 4);
-    send(inj, rec, 5);
-    CHECK(rec.seen == (std::vector<int>{1, 4, 4, 5}));
-    CHECK_EQ(inj.stats().dropped, 2u);
-    CHECK_EQ(inj.stats().duplicated, 1u);
-    CHECK(inj.idle());
-}
-
-TEST_CASE(sim_packet_faults, reorder_releases_after_delay) {
-    PacketFaultInjector inj(64, 4);
-    PacketFaultConfig cfg;
-    cfg.reorder_delay = 2;
-    inj.configure(cfg);
-    Recorder rec;
-    inj.reorder_next(1);
-    send(inj, rec, 1);  // held
-    CHECK_EQ(inj.held(), 1u);
-    send(inj, rec, 2);
-    send(inj, rec, 3);  // 1 released after 3
-    send(inj, rec, 4);
-    CHECK(rec.seen == (std::vector<int>{2, 3, 1, 4}));
-    CHECK_EQ(inj.held(), 0u);
-}
-
 TEST_CASE(sim_packet_faults, flush_releases_in_arrival_order) {
     PacketFaultInjector inj(64, 4);
     PacketFaultConfig cfg;

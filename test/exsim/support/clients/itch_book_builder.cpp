@@ -42,12 +42,7 @@ ItchBookBuilder::~ItchBookBuilder() = default;
 void ItchBookBuilder::on_message(std::uint64_t, std::span<const char> message) noexcept { (void)apply(message); }
 
 BookUpdateStatus ItchBookBuilder::record(BookUpdateStatus status) noexcept {
-    if (status == BookUpdateStatus::Applied) {
-        ++applied_messages_;
-    } else {
-        ++rejected_messages_;
-        last_rejection_ = status;
-    }
+    if (status != BookUpdateStatus::Applied) ++rejected_messages_;
     return status;
 }
 

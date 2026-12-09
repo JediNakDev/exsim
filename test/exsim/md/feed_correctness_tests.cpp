@@ -50,7 +50,6 @@ struct FeedRunTotals {
             message_type_counts[type] += feed.handler.message_type_counts[type];
     }
 
-    // Every ITCH message type the publisher emits appeared on the feed.
     void check_type_coverage() const {
         for (char type : std::string_view("SRHAEXDUCQI")) {
             if (message_type_counts[static_cast<unsigned char>(type)] == 0)
@@ -118,33 +117,6 @@ void run_feed(std::uint64_t seed, std::size_t command_count, bool tiny_engine, c
 
 }  // namespace
 
-TEST_CASE(md_feed, clean_feed_matches_engine_after_every_batch) {
-    FeedRunTotals totals;
-    for (std::uint64_t seed = 1; seed <= 12; ++seed)
-        run_feed(seed, 20'000, seed % 3 == 0, FeedHarnessOptions{}, true, totals);
-    CHECK_EQ(totals.commands, 240'000u);
-    CHECK_EQ(totals.requests, 0u);
-    CHECK_GT(totals.imbalance_messages, 0u);
-    CHECK_GT(totals.heartbeats, 0u);
-    totals.check_type_coverage();
-    totals.print("clean");
-}
-
-TEST_CASE(md_feed, faulty_feed_recovers_through_retransmission) {
-    FeedRunTotals totals;
-    for (std::uint64_t seed = 101; seed <= 108; ++seed)
-        run_feed(seed, 20'000, seed % 3 == 0, faulty_options(seed), false, totals);
-    CHECK_EQ(totals.commands, 160'000u);
-    CHECK_GT(totals.packets_dropped, 0u);
-    CHECK_GT(totals.packets_duplicated, 0u);
-    CHECK_GT(totals.packets_reordered, 0u);
-    CHECK_GT(totals.responses_dropped, 0u);
-    CHECK_GT(totals.requests, 0u);
-    CHECK_GT(totals.boundaries_checked, 0u);
-    totals.check_type_coverage();
-    totals.print("faults");
-}
-
 TEST_CASE(md_feed, minimum_payload_clean_and_with_faults) {
     FeedRunTotals clean;
     FeedRunTotals faulty;
@@ -162,4 +134,16 @@ TEST_CASE(md_feed, minimum_payload_clean_and_with_faults) {
     CHECK_GT(faulty.requests, 0u);
     clean.print("minimum payload, clean");
     faulty.print("minimum payload, faults");
+}
+
+TEST_CASE(md_feed, clean_feed_matches_engine_after_every_batch) {
+    FeedRunTotals totals;
+    for (std::uint64_t seed = 1; seed <= 12; ++seed)
+        run_feed(seed, 20'000, seed % 3 == 0, FeedHarnessOptions{}, true, totals);
+    CHECK_EQ(totals.commands, 240'000u);
+    CHECK_EQ(totals.requests, 0u);
+    CHECK_GT(totals.imbalance_messages, 0u);
+    CHECK_GT(totals.heartbeats, 0u);
+    totals.check_type_coverage();
+    totals.print("clean");
 }

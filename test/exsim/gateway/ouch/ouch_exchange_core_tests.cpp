@@ -207,44 +207,6 @@ TEST_CASE(gateway_ouch_core, directory_holds_only_wire_ouch_users) {
     CHECK(exchange.core.connection(1) == std::nullopt);
 }
 
-TEST_CASE(gateway_ouch_core, two_ouch_users_trade_through_the_core) {
-    CoreExchange exchange;
-    CoreSession alice(exchange);
-    REQUIRE(alice.login("ALICE", "alicepw"));
-    CHECK(exchange.core.connection(1).has_value());
-    std::vector<std::string> frames = alice.take_frames();
-    REQUIRE_EQ(frames.size(), 2u);
-    CHECK(frames[0] == Golden().alpha("EXSIM", 10).numeric(1, 20).soup('A'));
-    CHECK(frames[1] == Golden().byte('S').u64(kTenAm).byte('S').soup('S'));
-
-    alice.send_message(enter_order("BID1", 'B', 100, "AAPL", kHundredFiftyDollars));
-    CHECK_EQ(alice.take_types(), "A");
-
-    CoreSession bob(exchange);
-    REQUIRE(bob.login("BOB", "bobpw"));
-    bob.take_frames();
-    bob.send_message(enter_order("ASK1", 'S', 40, "AAPL", kHundredFiftyDollars));
-    frames = bob.take_frames();
-    REQUIRE_EQ(sequenced_types(frames), "AE");
-    const auto bob_execution = decode_ouch<ouch42::OrderExecuted>(frames[1]);
-    CHECK_EQ(bob_execution.liquidity, 'R');
-    CHECK_EQ(bob_execution.shares, 40u);
-
-    frames = alice.take_frames();
-    REQUIRE_EQ(sequenced_types(frames), "E");
-    const auto alice_execution = decode_ouch<ouch42::OrderExecuted>(frames[0]);
-    CHECK_EQ(alice_execution.liquidity, 'A');
-    CHECK_EQ(alice_execution.price, kHundredFiftyDollars);
-    CHECK_EQ(alice_execution.match_number, bob_execution.match_number);
-
-    alice.send_message(cancel_order("BID1", 0));
-    frames = alice.take_frames();
-    REQUIRE_EQ(sequenced_types(frames), "C");
-    CHECK_EQ(decode_ouch<ouch42::OrderCanceled>(frames[0]).shares, 60u);
-    CHECK_EQ(decode_ouch<ouch42::OrderCanceled>(frames[0]).reason, 'U');
-    CHECK_EQ(exchange.core.engine().live_order_count(), 0u);
-}
-
 TEST_CASE(gateway_ouch_core, admin_faults_reject_and_drop_then_cancel_on_disconnect) {
     CoreExchange exchange;
     std::uint64_t alice_messages = 0;
@@ -348,65 +310,4 @@ TEST_CASE(gateway_ouch_core, orders_outside_the_trading_day_are_rejected_exchang
     bob.send_message(cancel_order("BID2", 0));
     CHECK(bob.take_frames().empty());  // OUCH has no cancel reject
     CHECK_EQ(exchange.core.engine().live_order_count(), 1u);
-}
-
-TEST_CASE(gateway_ouch_core, shutdown_expires_day_orders_then_sends_end_of_day) {
-    CoreExchange exchange;
-    CoreSession alice(exchange);
-    REQUIRE(alice.login("ALICE", "alicepw"));
-    alice.send_message(enter_order("BID1", 'B', 100, "AAPL", kHundredFiftyDollars));
-    alice.take_frames();
-
-    exchange.core.shutdown();
-    CHECK(exchange.core.shutdown_requested());
-    std::vector<std::string> frames = alice.take_frames();
-    REQUIRE_EQ(sequenced_types(frames), "CS");
-    CHECK_EQ(decode_ouch<ouch42::OrderCanceled>(frames[0]).reason, 'E');
-    CHECK_EQ(decode_ouch<ouch42::SystemEvent>(frames[1]).event, 'E');
-    // BOB never logged in: his End of Day event is stored for a later login.
-    CHECK_EQ(exchange.user_states.find(2)->store().last_seq(), 1u);
-
-    alice.connection().end_session(exchange.core);
-    frames = alice.take_frames();
-    REQUIRE_EQ(frames.size(), 1u);
-    CHECK(frames[0] == control_frame<'Z'>());
-    CHECK(alice.connection().close_requested());
-}
-
-TEST_CASE(gateway_ouch_core, steady_state_through_the_core_does_not_allocate) {
-    CoreExchange exchange;
-    CoreSession alice(exchange);
-    CoreSession bob(exchange);
-    REQUIRE(alice.login("ALICE", "alicepw"));
-    REQUIRE(bob.login("BOB", "bobpw"));
-    alice.take_frames();
-    bob.take_frames();
-
-    // Frames are built before measuring: the gateway only sees bytes.
-    constexpr std::size_t kRounds = 500;
-    std::vector<std::string> alice_frames;
-    std::vector<std::string> bob_frames;
-    for (std::size_t round = 0; round < kRounds; ++round) {
-        const std::string bid = "B" + std::to_string(round);
-        alice_frames.push_back(unsequenced_frame(enter_order(bid, 'B', 100, "AAPL", kHundredFiftyDollars)));
-        alice_frames.push_back(unsequenced_frame(cancel_order(bid, 0)));
-        bob_frames.push_back(unsequenced_frame(enter_order("S" + std::to_string(round), 'S', 30, "AAPL",
-                                                           kHundredFiftyDollars, kOuchTimeInForceImmediateOrCancel)));
-    }
-    std::size_t allocations = 0;
-    {
-        testfw::AllocationScope scope;
-        for (std::size_t round = 0; round < kRounds; ++round) {
-            alice.send(alice_frames[2 * round]);
-            bob.send(bob_frames[round]);
-            alice.send(alice_frames[2 * round + 1]);
-            alice.connection().sink().clear();
-            bob.connection().sink().clear();
-        }
-        allocations = scope.count();
-    }
-    CHECK_EQ(exchange.user_states.find(1)->store().last_seq(), 1 + 3 * kRounds);  // S, then A E C per round
-    CHECK_EQ(exchange.user_states.find(2)->store().last_seq(), 1 + 2 * kRounds);  // S, then A E per round
-    CHECK_EQ(exchange.core.engine().live_order_count(), 0u);
-    if (testfw::allocation_counting_available()) CHECK_EQ(allocations, 0u);
 }

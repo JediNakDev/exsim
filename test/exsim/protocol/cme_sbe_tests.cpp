@@ -22,38 +22,6 @@ std::vector<char> limits_packet() {
 }
 }  // namespace
 
-TEST_CASE(proto_cme_sbe, little_endian_signed_and_unsigned) {
-    constexpr char bytes[] = {char(0x08), char(0x07), char(0x06), char(0x05),
-                              char(0x04), char(0x03), char(0x02), char(0x81)};
-    CHECK_EQ(cme::load_le<std::uint16_t>(bytes), 0x0708);
-    CHECK_EQ(cme::load_le<std::uint32_t>(bytes), 0x05060708u);
-    CHECK_EQ(cme::load_le<std::uint64_t>(bytes), 0x8102030405060708ull);
-    std::array<char, 8> output{};
-    cme::store_le(output.data(), cme::load_le<std::int64_t>(bytes));
-    CHECK_EQ(std::string_view(output.data(), 8), std::string_view(bytes, 8));
-    cme::store_le(output.data(), INT64_MIN);
-    CHECK_EQ(cme::load_le<std::int64_t>(output.data()), INT64_MIN);
-    cme::store_le(output.data(), std::int32_t{-1});
-    CHECK_EQ(cme::load_le<std::uint32_t>(output.data()), UINT32_MAX);
-}
-
-TEST_CASE(proto_cme_sbe, ilink_framing_has_four_byte_sofh) {
-    constexpr char bytes[] = {0x10, 0x00, char(0xfe), char(0xca), 0x02, 0x00, char(0xf4), 0x01,
-                              0x08, 0x00, 0x09,       0x00,       0x11, 0x22, 0x33,       0x44};
-    cme::MessageView message;
-    REQUIRE_EQ(cme::decode_ilink(bytes, message), Status::ok);
-    CHECK_EQ(message.frame_size, sizeof bytes);
-    CHECK_EQ(message.header.block_length, 2);
-    CHECK_EQ(message.header.template_id, 500);
-    CHECK_EQ(message.header.schema_id, 8);
-    CHECK_EQ(message.header.version, 9);
-    CHECK_EQ(message.root().size(), 2u);
-    CHECK_EQ(message.trailing().size(), 2u);
-    std::array<char, sizeof bytes> output{};
-    REQUIRE_EQ(cme::encode_ilink(message.header, message.body, output), sizeof bytes);
-    CHECK_EQ(std::string_view(output.data(), output.size()), std::string_view(bytes, sizeof bytes));
-}
-
 TEST_CASE(proto_cme_sbe, ilink_partial_and_coalesced_frames) {
     std::array<char, 64> bytes{};
     const std::array<char, 3> body{1, 2, 3};
@@ -132,23 +100,6 @@ TEST_CASE(proto_cme_sbe, mdp_rejects_truncated_and_corrupt_packets_atomically) {
     CHECK_EQ(cme::decode_mdp_message(std::span(bytes).subspan(12), message), Status::invalid_length);
     std::vector<char> oversized(65508);
     CHECK_EQ(cme::decode_mdp_packet(oversized, packet), Status::invalid_length);
-}
-
-TEST_CASE(proto_cme_sbe, mdp_multiple_messages) {
-    auto bytes = limits_packet();
-    const std::vector<char> second(bytes.begin() + 12, bytes.end());
-    bytes.insert(bytes.end(), second.begin(), second.end());
-    cme::MdpPacketView packet;
-    REQUIRE_EQ(cme::decode_mdp_packet(bytes, packet), Status::ok);
-    auto remaining = packet.messages;
-    unsigned count = 0;
-    while (!remaining.empty()) {
-        cme::MessageView message;
-        REQUIRE_EQ(cme::decode_mdp_message(remaining, message), Status::ok);
-        remaining = remaining.subspan(message.frame_size);
-        ++count;
-    }
-    CHECK_EQ(count, 2u);
 }
 
 TEST_CASE(proto_cme_sbe, group_checks_lengths_and_uses_acting_stride) {

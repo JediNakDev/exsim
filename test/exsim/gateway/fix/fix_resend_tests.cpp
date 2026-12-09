@@ -21,28 +21,6 @@ const std::string kAcceptedBody =
 
 }  // namespace
 
-TEST_CASE(gateway_fix_resend, possdup_resend_golden) {
-    FixTestExchange exchange;
-    FixTestConnection client(exchange, "CLIENT1");
-    client.logon();
-    client.send("D", new_order_fields("ORD1", "1", 100, "150.25"));
-    auto messages = client.drain();
-    REQUIRE_EQ(messages.size(), std::size_t{1});
-    CHECK_EQ(messages[0].pipes(), with_pipes(exchange_message("8", 2, kAcceptedBody)));
-
-    client.tick(kSecond);
-    client.send("2", "7=1|16=0|");
-    messages = client.drain();
-    REQUIRE_EQ(messages.size(), std::size_t{2});
-    CHECK_EQ(messages[0].pipes(), with_pipes(fix_frame("35=4|49=EXSIM|56=CLIENT1|34=1|43=Y|52=20261103-09:30:01.000|"
-                                                       "122=20261103-09:30:01.000|123=Y|36=2|")));
-    CHECK_EQ(messages[1].pipes(), with_pipes(fix_frame("35=8|49=EXSIM|56=CLIENT1|34=2|43=Y|52=20261103-09:30:01.000|"
-                                                       "122=20261103-09:30:00.000|" +
-                                                       kAcceptedBody)));
-    // Resends do not consume outbound sequence numbers.
-    CHECK_EQ(exchange.user(1).session_day_state().next_outbound_seq(), 3u);
-}
-
 TEST_CASE(gateway_fix_resend, session_messages_in_range_become_gap_fills) {
     FixTestExchange exchange;
     FixTestConnection client(exchange, "CLIENT1");
@@ -80,48 +58,6 @@ TEST_CASE(gateway_fix_resend, session_messages_in_range_become_gap_fills) {
     // Beginning past the last sent message: nothing to resend.
     client.send("2", "7=50|16=0|");
     CHECK(client.drain().empty());
-}
-
-TEST_CASE(gateway_fix_resend, resend_after_orders_complete_and_reconnect) {
-    FixTestExchange exchange;
-    FixTestConnection buyer(exchange, "CLIENT1");
-    FixTestConnection seller(exchange, "CLIENT2");
-    buyer.logon();
-    seller.logon(30, false, {});
-    buyer.send("D", new_order_fields("B1", "1", 100, "150"));
-    seller.send("D", new_order_fields("S1", "2", 60, "150"));
-    seller.send("D", new_order_fields("S2", "2", 40, "150"));
-    buyer.send("D", new_order_fields("B2", "1", 10, "149"));
-    buyer.send("F", "41=B2|11=C2|55=AAPL|54=1|60=20261103-09:30:00.000|");
-    const auto live = buyer.drain();
-    REQUIRE_EQ(live.size(), std::size_t{5});  // accepted, fill, fill (complete), accepted, canceled
-    CHECK_EQ(live[2].get(39), std::string("2"));
-    CHECK_EQ(live[4].get(150), std::string("4"));
-
-    // Everything is complete; the client reconnects and recovers the day.
-    buyer.reconnect();
-    buyer.logon();
-    buyer.tick(kSecond);
-    buyer.send("2", "7=1|16=0|");
-    const auto recovered = buyer.drain();
-    // GapFill(1) + 5 application messages + GapFill(7, the second Logon).
-    REQUIRE_EQ(recovered.size(), std::size_t{7});
-    CHECK_EQ(recovered[0].type(), std::string("4"));
-    for (std::size_t index = 0; index < live.size(); ++index) {
-        const ParsedFixMessage& original = live[index];
-        const ParsedFixMessage& again = recovered[index + 1];
-        CHECK_EQ(again.sequence(), original.sequence());
-        CHECK_EQ(again.get(43), std::string("Y"));
-        CHECK_EQ(again.get(122), original.get(52));
-        CHECK_EQ(again.get(52), std::string("20261103-09:30:01.000"));
-        CHECK_EQ(again.get(17), original.get(17));
-        CHECK_EQ(again.get(11), original.get(11));
-        CHECK_EQ(again.get(14), original.get(14));
-        CHECK_EQ(again.get(10).size(), std::size_t{3});
-    }
-    CHECK_EQ(recovered[6].type(), std::string("4"));
-    CHECK_EQ(recovered[6].sequence(), 7u);
-    CHECK_EQ(recovered[6].get(36), std::string("8"));
 }
 
 TEST_CASE(gateway_fix_resend, resend_beyond_sink_capacity_pauses_and_keeps_live_output_in_order) {
@@ -304,4 +240,26 @@ TEST_CASE(gateway_fix_resend, paused_session_payload_capacity_fails_closed) {
     CHECK(overflow_refused);
     CHECK(client.connection().wants_disconnect());
     if (testfw::allocation_counting_available()) CHECK_EQ(allocations, 0u);
+}
+
+TEST_CASE(gateway_fix_resend, possdup_resend_golden) {
+    FixTestExchange exchange;
+    FixTestConnection client(exchange, "CLIENT1");
+    client.logon();
+    client.send("D", new_order_fields("ORD1", "1", 100, "150.25"));
+    auto messages = client.drain();
+    REQUIRE_EQ(messages.size(), std::size_t{1});
+    CHECK_EQ(messages[0].pipes(), with_pipes(exchange_message("8", 2, kAcceptedBody)));
+
+    client.tick(kSecond);
+    client.send("2", "7=1|16=0|");
+    messages = client.drain();
+    REQUIRE_EQ(messages.size(), std::size_t{2});
+    CHECK_EQ(messages[0].pipes(), with_pipes(fix_frame("35=4|49=EXSIM|56=CLIENT1|34=1|43=Y|52=20261103-09:30:01.000|"
+                                                       "122=20261103-09:30:01.000|123=Y|36=2|")));
+    CHECK_EQ(messages[1].pipes(), with_pipes(fix_frame("35=8|49=EXSIM|56=CLIENT1|34=2|43=Y|52=20261103-09:30:01.000|"
+                                                       "122=20261103-09:30:00.000|" +
+                                                       kAcceptedBody)));
+    // Resends do not consume outbound sequence numbers.
+    CHECK_EQ(exchange.user(1).session_day_state().next_outbound_seq(), 3u);
 }

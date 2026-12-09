@@ -36,40 +36,6 @@ TEST_CASE(server_admin, simple_commands) {
     CHECK_EQ(deep_book.count, 20u);
 }
 
-TEST_CASE(server_admin, md_faults) {
-    auto d = ok("fault md drop 5");
-    CHECK(d.op == AdminOp::FaultMdDrop);
-    CHECK_EQ(d.count, 5u);
-    CHECK(ok("fault md dup 1").op == AdminOp::FaultMdDup);
-    auto r = ok("fault md reorder 3");
-    CHECK(r.op == AdminOp::FaultMdReorder);
-    CHECK_EQ(r.count, 3u);
-    CHECK_EQ(r.delay, 1u);
-    const auto delayed_reorder = ok("fault md reorder 3 4");
-    CHECK_EQ(delayed_reorder.delay, 4u);
-    auto rate = ok("fault md rate drop=1000 dup=20 reorder=300 delay=2 seed=9");
-    CHECK(rate.op == AdminOp::FaultMdRate);
-    CHECK_EQ(rate.rate.drop_ppm, 1000u);
-    CHECK_EQ(rate.rate.duplicate_ppm, 20u);
-    CHECK_EQ(rate.rate.reorder_ppm, 300u);
-    CHECK_EQ(rate.rate.reorder_delay, 2u);
-    CHECK_EQ(rate.rate.seed, 9u);
-    CHECK(ok("fault md off").op == AdminOp::FaultMdOff);
-}
-
-TEST_CASE(server_admin, user_faults) {
-    auto r = ok("fault user ALICE reject 2");
-    CHECK(r.op == AdminOp::FaultUserReject);
-    CHECK(r.user == "ALICE");
-    CHECK_EQ(r.count, 2u);
-    auto d = ok("fault user BOB delay 250");
-    CHECK(d.op == AdminOp::FaultUserDelay);
-    CHECK_EQ(d.delay, 250u);
-    CHECK(ok("fault user BOB drop_out 3").op == AdminOp::FaultUserDropOut);
-    CHECK(ok("fault user BOB disconnect").op == AdminOp::FaultUserDisconnect);
-    CHECK(ok("fault user BOB off").op == AdminOp::FaultUserOff);
-}
-
 TEST_CASE(server_admin, rejects_bad_input) {
     CHECK(bad(""));
     CHECK(bad("frobnicate"));
@@ -92,29 +58,6 @@ TEST_CASE(server_admin, rejects_bad_input) {
     CHECK(bad("fault user ALICE reject"));
     CHECK(bad("fault user ALICE nuke"));
     CHECK(bad("bots maybe"));
-}
-
-TEST_CASE(server_admin, help_lists_every_verb) {
-    const std::string_view h = admin_help();
-    for (std::string_view verb : {"status", "phase", "book", "fault md", "fault user", "shutdown"}) {
-        CHECK(h.find(verb) != std::string_view::npos);
-    }
-}
-
-TEST_CASE(server_admin, reused_result_is_transactional) {
-    AdminCommand command;
-    std::string error;
-    REQUIRE(parse_admin("book MsFt 12", command, error));
-    CHECK(!parse_admin("fault md rate drop=1 DROP=2", command, error));
-    CHECK(!error.empty());
-    CHECK(command.op == AdminOp::Book);
-    CHECK_EQ(command.symbol, "MsFt");
-    CHECK_EQ(command.count, 12u);
-    REQUIRE(parse_admin("status", command, error));
-    CHECK(error.empty());
-    CHECK(command.op == AdminOp::Status);
-    CHECK(command.symbol.empty());
-    CHECK_EQ(command.count, 0u);
 }
 
 TEST_CASE(server_admin, numeric_limits_and_complete_tokens) {

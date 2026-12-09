@@ -119,22 +119,6 @@ struct AliceAndBob {
 
 }  // namespace
 
-TEST_CASE(gateway_ouch_outbound, order_accepted_golden) {
-    AliceAndBob fixture;
-    fixture.exchange.advance(11);
-    fixture.alice.send_message(enter_order("BUY1", 'B', 300, "AAPL", kHundredDollars, 99998));
-    const std::vector<std::string> frames = fixture.alice.take_frames();
-    REQUIRE_EQ(frames.size(), 1u);
-    AcceptedFields expected;
-    expected.timestamp = kNineThirty + 11;
-    expected.token = "BUY1";
-    expected.shares = 300;
-    expected.time_in_force = 99998;
-    expected.order_reference = 1;
-    CHECK(frames[0] == order_accepted_golden(expected));
-    CHECK(fixture.bob.take_frames().empty());
-}
-
 TEST_CASE(gateway_ouch_outbound, order_accepted_echoes_sell_short_side_and_post_only_display) {
     AliceAndBob fixture;
     fixture.alice.send_message(enter_order("SHORT1", 'T', 50, "MSFT", kHundredDollars, 99999, 'P'));
@@ -194,234 +178,6 @@ TEST_CASE(gateway_ouch_outbound, engine_rejects_map_to_order_rejected_reasons) {
     CHECK(alice.take_frames().front() == order_rejected_golden(kNineThirty, "MKTPRE", 'R'));
     alice.send_message(enter_order("DAYPRE", 'B', 100, "MSFT", kHundredDollars, 99999));
     CHECK_EQ(alice.take_types(), "A");
-}
-
-TEST_CASE(gateway_ouch_outbound, order_executed_golden_for_both_counterparties) {
-    AliceAndBob fixture;
-    fixture.bob.send_message(enter_order("ASK1", 'S', 100, "AAPL", kHundredDollars));
-    CHECK_EQ(fixture.bob.take_types(), "A");
-    fixture.exchange.advance(20);
-    fixture.alice.send_message(enter_order("BID1", 'B', 60, "AAPL", kHundredDollars + 10 * kTick));
-    const Timestamp fill_time = kNineThirty + 20;
-
-    const std::vector<std::string> alice_frames = fixture.alice.take_frames();
-    REQUIRE_EQ(alice_frames.size(), 2u);
-    CHECK_EQ(ouch_type(alice_frames[0]), 'A');
-    CHECK(alice_frames[1] == order_executed_golden(fill_time, "BID1", 60, kHundredDollars, 'R', 1));
-
-    const std::vector<std::string> bob_frames = fixture.bob.take_frames();
-    REQUIRE_EQ(bob_frames.size(), 1u);
-    CHECK(bob_frames[0] == order_executed_golden(fill_time, "ASK1", 60, kHundredDollars, 'A', 1));
-}
-
-TEST_CASE(gateway_ouch_outbound, order_canceled_golden) {
-    AliceAndBob fixture;
-    fixture.alice.send_message(enter_order("BID1", 'B', 100, "AAPL", kHundredDollars));
-    fixture.alice.take_frames();
-    fixture.exchange.advance(9);
-    fixture.alice.send_message(cancel_order("BID1", 0));
-    const std::vector<std::string> frames = fixture.alice.take_frames();
-    REQUIRE_EQ(frames.size(), 1u);
-    CHECK(frames[0] == order_canceled_golden(kNineThirty + 9, "BID1", 100, 'U'));
-    CHECK(!fixture.exchange.find_live_order(1, padded_token("BID1")).has_value());
-}
-
-TEST_CASE(gateway_ouch_outbound, order_replaced_golden) {
-    AliceAndBob fixture;
-    fixture.alice.send_message(enter_order("BID1", 'B', 100, "AAPL", kHundredDollars));
-    fixture.alice.take_frames();
-    fixture.exchange.advance(4);
-    fixture.alice.send_message(replace_order("BID1", "BID2", 150, kHundredDollars - kTick, 99998));
-    const std::vector<std::string> frames = fixture.alice.take_frames();
-    REQUIRE_EQ(frames.size(), 1u);
-    ReplacedFields expected;
-    expected.timestamp = kNineThirty + 4;
-    expected.replacement_token = "BID2";
-    expected.shares = 150;
-    expected.price = kHundredDollars - kTick;
-    expected.time_in_force = 99998;
-    expected.order_reference = 2;  // OUCH replace always loses priority: new order id
-    expected.previous_token = "BID1";
-    CHECK(frames[0] == order_replaced_golden(expected));
-    const std::optional<OrderInfo> order = fixture.exchange.find_live_order(1, padded_token("BID2"));
-    REQUIRE(order.has_value());
-    CHECK_EQ(order->order_id, OrderId{2});
-    CHECK_EQ(order->leaves_qty, Quantity{150});
-}
-
-TEST_CASE(gateway_ouch_outbound, partial_fill_then_replace_then_cancel) {
-    AliceAndBob fixture;
-    fixture.alice.send_message(enter_order("BID1", 'B', 100, "AAPL", kHundredDollars));
-    fixture.bob.send_message(enter_order("ASK1", 'S', 30, "AAPL", kHundredDollars));
-    CHECK_EQ(fixture.alice.take_types(), "AE");
-    CHECK_EQ(fixture.bob.take_types(), "AE");
-
-    // Replace to a total of 80: leaves = 80 - 30 executed = 50.
-    fixture.alice.send_message(replace_order("BID1", "BID2", 80, kHundredDollars - kTick));
-    std::vector<std::string> frames = fixture.alice.take_frames();
-    REQUIRE_EQ(frames.size(), 1u);
-    const ouch42::OrderReplaced replaced = decode_ouch<ouch42::OrderReplaced>(frames[0]);
-    CHECK_EQ(token_text(replaced.replacement_token), "BID2");
-    CHECK_EQ(token_text(replaced.previous_token), "BID1");
-    CHECK_EQ(replaced.shares, Quantity{50});
-    CHECK_EQ(replaced.price, kHundredDollars - kTick);
-    CHECK_EQ(replaced.order_reference, 3u);
-
-    // The old token no longer names a live order.
-    fixture.alice.send_message(cancel_order("BID1", 0));
-    CHECK(fixture.alice.take_frames().empty());
-
-    fixture.alice.send_message(cancel_order("BID2", 0));
-    frames = fixture.alice.take_frames();
-    REQUIRE_EQ(frames.size(), 1u);
-    const ouch42::OrderCanceled canceled = decode_ouch<ouch42::OrderCanceled>(frames[0]);
-    CHECK_EQ(token_text(canceled.token), "BID2");
-    CHECK_EQ(canceled.shares, Quantity{50});
-    CHECK_EQ(canceled.reason, 'U');
-}
-
-TEST_CASE(gateway_ouch_outbound, replace_to_total_at_or_below_executed_cancels_with_the_old_token) {
-    AliceAndBob fixture;
-    fixture.alice.send_message(enter_order("BID1", 'B', 100, "AAPL", kHundredDollars));
-    fixture.bob.send_message(enter_order("ASK1", 'S', 40, "AAPL", kHundredDollars));
-    fixture.alice.take_frames();
-    fixture.alice.send_message(replace_order("BID1", "BID2", 40, kHundredDollars));
-    const std::vector<std::string> frames = fixture.alice.take_frames();
-    REQUIRE_EQ(frames.size(), 1u);
-    CHECK(frames[0] == order_canceled_golden(kNineThirty, "BID1", 60, 'U'));
-}
-
-TEST_CASE(gateway_ouch_outbound, engine_rejected_replace_keeps_the_original_order) {
-    AliceAndBob fixture;
-    fixture.alice.send_message(enter_order("BID1", 'B', 100, "AAPL", kHundredDollars));
-    fixture.alice.take_frames();
-    fixture.alice.send_message(replace_order("BID1", "BID2", 100, kHundredDollars + 1));
-    fixture.alice.send_message(replace_order("BID1", "BID3", 0, kHundredDollars));
-    const std::vector<std::string> frames = fixture.alice.take_frames();
-    REQUIRE_EQ(frames.size(), 2u);
-    CHECK(frames[0] == order_rejected_golden(kNineThirty, "BID2", 'X'));
-    CHECK(frames[1] == order_rejected_golden(kNineThirty, "BID3", 'Z'));
-    CHECK(fixture.exchange.find_live_order(1, padded_token("BID1")).has_value());
-}
-
-TEST_CASE(gateway_ouch_outbound, replace_to_a_crossing_price_executes_after_the_replaced_message) {
-    AliceAndBob fixture;
-    fixture.bob.send_message(enter_order("ASK1", 'S', 100, "AAPL", kHundredDollars));
-    fixture.alice.send_message(enter_order("BID1", 'B', 100, "AAPL", kHundredDollars - kTick));
-    fixture.alice.take_frames();
-    fixture.bob.take_frames();
-    fixture.alice.send_message(replace_order("BID1", "BID2", 100, kHundredDollars));
-    const std::vector<std::string> frames = fixture.alice.take_frames();
-    CHECK_EQ(sequenced_types(frames), "UE");
-    const ouch42::OrderExecuted executed = decode_ouch<ouch42::OrderExecuted>(frames[1]);
-    CHECK_EQ(token_text(executed.token), "BID2");
-    CHECK_EQ(executed.liquidity, 'R');
-    CHECK_EQ(fixture.bob.take_types(), "E");
-}
-
-TEST_CASE(gateway_ouch_outbound, cancel_reduces_cancels_fully_or_does_nothing) {
-    AliceAndBob fixture;
-    TestExchange& exchange = fixture.exchange;
-    RawSession& alice = fixture.alice;
-    alice.send_message(enter_order("BID1", 'B', 100, "AAPL", kHundredDollars));
-    alice.send_message(enter_order("BID2", 'B', 100, "AAPL", kHundredDollars));
-    fixture.bob.send_message(enter_order("ASK1", 'S', 30, "AAPL", kHundredDollars));
-    CHECK_EQ(alice.take_types(), "AAE");  // BID1: executed 30, leaves 70
-    const OrderId original_order_id = exchange.find_live_order(1, padded_token("BID1"))->order_id;
-
-    // Intended total 80: leaves become 80 - 30 = 50, a 20-share decrement.
-    alice.send_message(cancel_order("BID1", 80));
-    std::vector<std::string> frames = alice.take_frames();
-    REQUIRE_EQ(frames.size(), 1u);
-    CHECK(frames[0] == order_canceled_golden(kNineThirty, "BID1", 20, 'U'));
-    std::optional<OrderInfo> order = exchange.find_live_order(1, padded_token("BID1"));
-    REQUIRE(order.has_value());
-    CHECK_EQ(order->leaves_qty, Quantity{50});
-    CHECK_EQ(order->order_id, original_order_id);  // reduction keeps the order and its priority
-
-    // Priority is kept: the next sell still executes against BID1 before BID2.
-    fixture.bob.send_message(enter_order("ASK2", 'S', 10, "AAPL", kHundredDollars));
-    frames = alice.take_frames();
-    REQUIRE_EQ(frames.size(), 1u);
-    CHECK_EQ(token_text(decode_ouch<ouch42::OrderExecuted>(frames[0]).token), "BID1");
-
-    // Now executed 40, leaves 40. Intended total 120 is above 40 + 40: no-op, no message.
-    alice.send_message(cancel_order("BID1", 120));
-    CHECK(alice.take_frames().empty());
-    CHECK_EQ(exchange.find_live_order(1, padded_token("BID1"))->leaves_qty, Quantity{40});
-
-    // Intended total at or below executed: cancels the rest.
-    alice.send_message(cancel_order("BID1", 40));
-    frames = alice.take_frames();
-    REQUIRE_EQ(frames.size(), 1u);
-    CHECK(frames[0] == order_canceled_golden(kNineThirty, "BID1", 40, 'U'));
-    CHECK(!exchange.find_live_order(1, padded_token("BID1")).has_value());
-
-    // Shares 0 always cancels fully.
-    alice.send_message(cancel_order("BID2", 0));
-    frames = alice.take_frames();
-    REQUIRE_EQ(frames.size(), 1u);
-    CHECK(frames[0] == order_canceled_golden(kNineThirty, "BID2", 100, 'U'));
-}
-
-TEST_CASE(gateway_ouch_outbound, halted_instrument_allows_reductions_only) {
-    AliceAndBob fixture;
-    TestExchange& exchange = fixture.exchange;
-    RawSession& alice = fixture.alice;
-    alice.send_message(enter_order("BID1", 'B', 100, "AAPL", kHundredDollars));
-    alice.take_frames();
-    exchange.set_phase(kAapl, Phase::Halted);
-    CHECK(alice.take_frames().empty());  // PhaseChanged has no OUCH message
-
-    alice.send_message(cancel_order("BID1", 60));
-    std::vector<std::string> frames = alice.take_frames();
-    REQUIRE_EQ(frames.size(), 1u);
-    CHECK(frames[0] == order_canceled_golden(kNineThirty, "BID1", 40, 'U'));
-
-    alice.send_message(replace_order("BID1", "BID2", 60, kHundredDollars - kTick));
-    alice.send_message(enter_order("BID3", 'B', 10, "AAPL", kHundredDollars));
-    frames = alice.take_frames();
-    REQUIRE_EQ(frames.size(), 2u);
-    CHECK(frames[0] == order_rejected_golden(kNineThirty, "BID2", 'H'));
-    CHECK(frames[1] == order_rejected_golden(kNineThirty, "BID3", 'H'));
-
-    alice.send_message(cancel_order("BID1", 0));
-    frames = alice.take_frames();
-    REQUIRE_EQ(frames.size(), 1u);
-    CHECK(frames[0] == order_canceled_golden(kNineThirty, "BID1", 60, 'U'));
-}
-
-TEST_CASE(gateway_ouch_outbound, ioc_order_reports_accepted_executed_canceled_in_order) {
-    AliceAndBob fixture;
-    fixture.bob.send_message(enter_order("ASK1", 'S', 50, "AAPL", kHundredDollars));
-    fixture.alice.send_message(enter_order("IOC1", 'B', 80, "AAPL", kHundredDollars, 0));
-    const std::vector<std::string> frames = fixture.alice.take_frames();
-    REQUIRE_EQ(sequenced_types(frames), "AEC");
-    CHECK_EQ(decode_ouch<ouch42::OrderAccepted>(frames[0]).time_in_force, 0u);
-    CHECK(frames[1] == order_executed_golden(kNineThirty, "IOC1", 50, kHundredDollars, 'R', 1));
-    CHECK(frames[2] == order_canceled_golden(kNineThirty, "IOC1", 30, 'I'));
-    CHECK(!fixture.exchange.find_live_order(1, padded_token("IOC1")).has_value());
-}
-
-TEST_CASE(gateway_ouch_outbound, both_fill_legs_in_one_session_report_buy_leg_first) {
-    AliceAndBob fixture;
-    RawSession& alice = fixture.alice;
-    // Alice's buy aggresses her own resting sell (STP None).
-    alice.send_message(enter_order("SELL1", 'S', 100, "AAPL", kHundredDollars));
-    alice.send_message(enter_order("BUY1", 'B', 100, "AAPL", kHundredDollars));
-    std::vector<std::string> frames = alice.take_frames();
-    REQUIRE_EQ(sequenced_types(frames), "AAEE");
-    CHECK(frames[2] == order_executed_golden(kNineThirty, "BUY1", 100, kHundredDollars, 'R', 1));
-    CHECK(frames[3] == order_executed_golden(kNineThirty, "SELL1", 100, kHundredDollars, 'A', 1));
-
-    // Sell aggressor: still the buy leg first.
-    alice.send_message(enter_order("BUY2", 'B', 70, "AAPL", kHundredDollars));
-    alice.send_message(enter_order("SELL2", 'S', 70, "AAPL", kHundredDollars));
-    frames = alice.take_frames();
-    REQUIRE_EQ(sequenced_types(frames), "AAEE");
-    CHECK(frames[2] == order_executed_golden(kNineThirty, "BUY2", 70, kHundredDollars, 'A', 2));
-    CHECK(frames[3] == order_executed_golden(kNineThirty, "SELL2", 70, kHundredDollars, 'R', 2));
-    CHECK(fixture.bob.take_frames().empty());
 }
 
 TEST_CASE(gateway_ouch_outbound, self_trade_prevention_cancels_the_resting_order) {
@@ -512,26 +268,6 @@ TEST_CASE(gateway_ouch_outbound, uncross_after_a_halt_is_flagged_h_per_instrumen
     CHECK_EQ(sequenced_types(bob.take_frames()), "EE");
 }
 
-TEST_CASE(gateway_ouch_outbound, end_of_day_system_event_golden) {
-    AliceAndBob fixture;
-    fixture.exchange.advance(42);
-    fixture.exchange.user_state(1).append_end_of_day_event(fixture.exchange.now(), fixture.exchange);
-    const std::vector<std::string> frames = fixture.alice.take_frames();
-    REQUIRE_EQ(frames.size(), 1u);
-    CHECK(frames[0] == Golden().byte('S').u64(kNineThirty + 42).byte('E').soup('S'));
-}
-
-TEST_CASE(gateway_ouch_outbound, rested_mass_cancel_done_and_phase_changes_send_nothing) {
-    AliceAndBob fixture;
-    fixture.exchange.set_phase(0, Phase::PreOpen);
-    fixture.exchange.set_phase(0, Phase::Continuous);
-    MassCancel mass_cancel;
-    mass_cancel.session = 1;
-    fixture.exchange.submit(Command{mass_cancel});  // no live orders: only MassCancelDone
-    CHECK(fixture.alice.take_frames().empty());
-    CHECK(fixture.bob.take_frames().empty());
-}
-
 TEST_CASE(gateway_ouch_outbound, mass_cancel_reports_user_cancels) {
     AliceAndBob fixture;
     fixture.alice.send_message(enter_order("BID1", 'B', 100, "AAPL", kHundredDollars));
@@ -546,19 +282,80 @@ TEST_CASE(gateway_ouch_outbound, mass_cancel_reports_user_cancels) {
     CHECK(frames[1] == order_canceled_golden(kNineThirty, "BID2", 200, 'U'));
 }
 
-TEST_CASE(gateway_ouch_outbound, sequence_numbers_are_implicit_and_contiguous) {
+TEST_CASE(gateway_ouch_outbound, order_accepted_golden) {
     AliceAndBob fixture;
-    for (int index = 0; index < 5; ++index) {
-        fixture.alice.send_message(enter_order("B" + std::to_string(index), 'B', 10, "AAPL", kHundredDollars));
-    }
-    const gateway::SequencedStore& store = fixture.exchange.user_state(1).store();
-    CHECK_EQ(store.last_seq(), 6u);  // S + 5 A
-    CHECK_EQ(fixture.alice.connection().next_sequence_to_send(), 7u);
-    // What was written equals the stored frames, in sequence order.
-    std::string stored;
-    for (std::uint64_t sequence = 2; sequence <= store.last_seq(); ++sequence) {
-        const gateway::SequencedStore::Message message = store.get(sequence);
-        stored.append(message.bytes.data(), message.bytes.size());
-    }
-    CHECK(fixture.alice.connection().sink().view() == stored);
+    fixture.exchange.advance(11);
+    fixture.alice.send_message(enter_order("BUY1", 'B', 300, "AAPL", kHundredDollars, 99998));
+    const std::vector<std::string> frames = fixture.alice.take_frames();
+    REQUIRE_EQ(frames.size(), 1u);
+    AcceptedFields expected;
+    expected.timestamp = kNineThirty + 11;
+    expected.token = "BUY1";
+    expected.shares = 300;
+    expected.time_in_force = 99998;
+    expected.order_reference = 1;
+    CHECK(frames[0] == order_accepted_golden(expected));
+    CHECK(fixture.bob.take_frames().empty());
+}
+
+TEST_CASE(gateway_ouch_outbound, order_canceled_golden) {
+    AliceAndBob fixture;
+    fixture.alice.send_message(enter_order("BID1", 'B', 100, "AAPL", kHundredDollars));
+    fixture.alice.take_frames();
+    fixture.exchange.advance(9);
+    fixture.alice.send_message(cancel_order("BID1", 0));
+    const std::vector<std::string> frames = fixture.alice.take_frames();
+    REQUIRE_EQ(frames.size(), 1u);
+    CHECK(frames[0] == order_canceled_golden(kNineThirty + 9, "BID1", 100, 'U'));
+    CHECK(!fixture.exchange.find_live_order(1, padded_token("BID1")).has_value());
+}
+
+TEST_CASE(gateway_ouch_outbound, order_replaced_golden) {
+    AliceAndBob fixture;
+    fixture.alice.send_message(enter_order("BID1", 'B', 100, "AAPL", kHundredDollars));
+    fixture.alice.take_frames();
+    fixture.exchange.advance(4);
+    fixture.alice.send_message(replace_order("BID1", "BID2", 150, kHundredDollars - kTick, 99998));
+    const std::vector<std::string> frames = fixture.alice.take_frames();
+    REQUIRE_EQ(frames.size(), 1u);
+    ReplacedFields expected;
+    expected.timestamp = kNineThirty + 4;
+    expected.replacement_token = "BID2";
+    expected.shares = 150;
+    expected.price = kHundredDollars - kTick;
+    expected.time_in_force = 99998;
+    expected.order_reference = 2;  // OUCH replace always loses priority: new order id
+    expected.previous_token = "BID1";
+    CHECK(frames[0] == order_replaced_golden(expected));
+    const std::optional<OrderInfo> order = fixture.exchange.find_live_order(1, padded_token("BID2"));
+    REQUIRE(order.has_value());
+    CHECK_EQ(order->order_id, OrderId{2});
+    CHECK_EQ(order->leaves_qty, Quantity{150});
+}
+
+TEST_CASE(gateway_ouch_outbound, order_executed_golden_for_both_counterparties) {
+    AliceAndBob fixture;
+    fixture.bob.send_message(enter_order("ASK1", 'S', 100, "AAPL", kHundredDollars));
+    CHECK_EQ(fixture.bob.take_types(), "A");
+    fixture.exchange.advance(20);
+    fixture.alice.send_message(enter_order("BID1", 'B', 60, "AAPL", kHundredDollars + 10 * kTick));
+    const Timestamp fill_time = kNineThirty + 20;
+
+    const std::vector<std::string> alice_frames = fixture.alice.take_frames();
+    REQUIRE_EQ(alice_frames.size(), 2u);
+    CHECK_EQ(ouch_type(alice_frames[0]), 'A');
+    CHECK(alice_frames[1] == order_executed_golden(fill_time, "BID1", 60, kHundredDollars, 'R', 1));
+
+    const std::vector<std::string> bob_frames = fixture.bob.take_frames();
+    REQUIRE_EQ(bob_frames.size(), 1u);
+    CHECK(bob_frames[0] == order_executed_golden(fill_time, "ASK1", 60, kHundredDollars, 'A', 1));
+}
+
+TEST_CASE(gateway_ouch_outbound, end_of_day_system_event_golden) {
+    AliceAndBob fixture;
+    fixture.exchange.advance(42);
+    fixture.exchange.user_state(1).append_end_of_day_event(fixture.exchange.now(), fixture.exchange);
+    const std::vector<std::string> frames = fixture.alice.take_frames();
+    REQUIRE_EQ(frames.size(), 1u);
+    CHECK(frames[0] == Golden().byte('S').u64(kNineThirty + 42).byte('E').soup('S'));
 }

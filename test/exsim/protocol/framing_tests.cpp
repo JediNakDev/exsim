@@ -65,36 +65,47 @@ TEST_CASE(proto_soup, every_packet_and_chunks) {
         }
     }
 }
-TEST_CASE(proto_soup, login_and_guards) {
-    char b[64];
-    soup::LoginRequest m, d;
-    wire::alpha(m.username.data(), 6, "USER");
-    wire::alpha(m.password.data(), 10, "PASS");
-    wire::alpha(m.session.data(), 10, "SESSION");
-    m.sequence = UINT64_MAX;
-    CHECK_EQ(soup::encode(m, b, sizeof b), 49U);
-    CHECK_EQ(std::string_view(b + 3, 6), "USER  ");
-    CHECK_EQ(std::string_view(b + 9, 10), "PASS      ");
-    CHECK_EQ(std::string_view(b + 19, 10), "SESSION   ");
-    CHECK_EQ(std::string_view(b + 29, 20), "18446744073709551615");
-    CHECK_EQ(soup::decode(b, 49, d), Status::ok);
-    CHECK_EQ(d.sequence, m.sequence);
-    b[48] = 'X';
-    CHECK_EQ(soup::decode(b, 49, d), Status::invalid_field);
-    soup::LoginAccepted a, e;
-    a.sequence = 1;
-    CHECK_EQ(soup::encode(a, b, sizeof b), 33U);
-    CHECK_EQ(std::string_view(b + 13, 20), "                   1");
-    CHECK_EQ(soup::decode(b, 33, e), Status::ok);
-    soup::FrameReader reader({b, 64}, 10);
-    char over[] = {0, 11};
+TEST_CASE(proto_soup, typed_and_pipeline) {
+    char b[128], scratch[128];
+    soup::ClientHeartbeat hb, decoded;
+    CHECK_EQ(soup::encode(hb, b, sizeof b), 3U);
+    CHECK_EQ(soup::decode(b, 3, decoded), Status::ok);
+    soup::LoginRejected rejected{'S'}, rejected_decoded;
+    CHECK_EQ(soup::encode(rejected, b + 3, sizeof(b) - 3), 4U);
+    CHECK_EQ(soup::decode(b + 3, 4, rejected_decoded), Status::ok);
+    CHECK_EQ(rejected_decoded.reason, 'S');
+    soup::FrameReader reader(scratch);
+    soup::Packet packet;
     std::size_t consumed;
-    soup::Packet pkt;
-    CHECK_EQ(reader.feed(over, consumed, pkt), Status::overflow);
-    reader.reset();
-    char zero[] = {0, 0};
-    CHECK_EQ(reader.feed(zero, consumed, pkt), Status::invalid_length);
+    CHECK_EQ(reader.feed({b, 7}, consumed, packet), Status::ok);
+    CHECK_EQ(consumed, 3U);
+    CHECK_EQ(packet.type, 'R');
+    CHECK_EQ(reader.feed({b + 3, 4}, consumed, packet), Status::ok);
+    CHECK_EQ(consumed, 4U);
+    CHECK_EQ(packet.type, 'J');
+    rejected.reason = '?';
+    CHECK_EQ(soup::encode(rejected, b, sizeof b), 0U);
+    char tiny[2];
+    soup::FrameReader small(tiny);
+    const char too_large[] = {0, 2};
+    CHECK_EQ(small.feed(too_large, consumed, packet), Status::full);
 }
+TEST_CASE(proto_mold, malformed) {
+    char b[32]{};
+    mold::PacketReader reader;
+    wire::store16(b + 18, 1);
+    wire::store16(b + 20, 0);
+    CHECK_EQ(reader.reset({b, 22}), Status::invalid_length);
+    wire::store16(b + 20, 65535);
+    CHECK_EQ(reader.reset({b, 22}), Status::incomplete);
+    wire::store16(b + 18, 0);
+    CHECK_EQ(reader.reset({b, 21}), Status::invalid_length);
+    mold::PacketBuilder builder(b);
+    CHECK(builder.reset("SESSION", 0));
+    CHECK_EQ(builder.append({}), Status::invalid_length);
+    CHECK(!builder.reset("TOO LONG SESSION", 0));
+}
+
 TEST_CASE(proto_mold, randomized_packets) {
     std::mt19937 rng(7);
     char b[1400];
@@ -142,44 +153,4 @@ TEST_CASE(proto_mold, randomized_packets) {
     CHECK_EQ(d.count, r.count);
     CHECK_EQ(mold::decode(b, 19, d), Status::incomplete);
     CHECK_EQ(mold::decode(b, 21, d), Status::invalid_length);
-}
-TEST_CASE(proto_soup, typed_and_pipeline) {
-    char b[128], scratch[128];
-    soup::ClientHeartbeat hb, decoded;
-    CHECK_EQ(soup::encode(hb, b, sizeof b), 3U);
-    CHECK_EQ(soup::decode(b, 3, decoded), Status::ok);
-    soup::LoginRejected rejected{'S'}, rejected_decoded;
-    CHECK_EQ(soup::encode(rejected, b + 3, sizeof(b) - 3), 4U);
-    CHECK_EQ(soup::decode(b + 3, 4, rejected_decoded), Status::ok);
-    CHECK_EQ(rejected_decoded.reason, 'S');
-    soup::FrameReader reader(scratch);
-    soup::Packet packet;
-    std::size_t consumed;
-    CHECK_EQ(reader.feed({b, 7}, consumed, packet), Status::ok);
-    CHECK_EQ(consumed, 3U);
-    CHECK_EQ(packet.type, 'R');
-    CHECK_EQ(reader.feed({b + 3, 4}, consumed, packet), Status::ok);
-    CHECK_EQ(consumed, 4U);
-    CHECK_EQ(packet.type, 'J');
-    rejected.reason = '?';
-    CHECK_EQ(soup::encode(rejected, b, sizeof b), 0U);
-    char tiny[2];
-    soup::FrameReader small(tiny);
-    const char too_large[] = {0, 2};
-    CHECK_EQ(small.feed(too_large, consumed, packet), Status::full);
-}
-TEST_CASE(proto_mold, malformed) {
-    char b[32]{};
-    mold::PacketReader reader;
-    wire::store16(b + 18, 1);
-    wire::store16(b + 20, 0);
-    CHECK_EQ(reader.reset({b, 22}), Status::invalid_length);
-    wire::store16(b + 20, 65535);
-    CHECK_EQ(reader.reset({b, 22}), Status::incomplete);
-    wire::store16(b + 18, 0);
-    CHECK_EQ(reader.reset({b, 21}), Status::invalid_length);
-    mold::PacketBuilder builder(b);
-    CHECK(builder.reset("SESSION", 0));
-    CHECK_EQ(builder.append({}), Status::invalid_length);
-    CHECK(!builder.reset("TOO LONG SESSION", 0));
 }

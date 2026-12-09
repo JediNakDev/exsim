@@ -193,10 +193,8 @@ public:
         Command stamped = command;
         stamp(stamped, now_);
         events_.clear();
-        if (engine_.handle(stamped, events_) != HandleResult::Applied) {
-            ++insufficient_output_count_;
+        if (engine_.handle(stamped, events_) != HandleResult::Applied)
             return server::SubmitResult::OutputCapacityExceeded;
-        }
         ++submitted_command_count_;
         last_command_ = stamped;
         dispatch(std::span<const Event>(events_.begin(), events_.size()));
@@ -230,7 +228,6 @@ public:
         outbound_drops_by_session_[session] = count;
     }
 
-    void set_now(Timestamp now) noexcept { now_ = now; }
     void advance(Timestamp duration) noexcept { now_ += duration; }
     void set_phase(InstrumentId instrument, Phase phase) noexcept {
         SetPhase command;
@@ -245,10 +242,8 @@ public:
     const OuchSessionSettings& session_settings() const noexcept { return config_.session_settings; }
     bool is_bound(SessionId session) const noexcept { return binding_by_session_[session].has_value(); }
     std::uint64_t submitted_command_count() const noexcept { return submitted_command_count_; }
-    std::uint64_t insufficient_output_count() const noexcept { return insufficient_output_count_; }
     std::uint64_t unbind_count() const noexcept { return unbind_count_; }
     const Command& last_command() const noexcept { return last_command_; }
-    const EventBuffer& last_batch() const noexcept { return events_; }
     server::ConnectionId next_connection_id() noexcept { return next_connection_number_++; }
 
     // Live order of `session` with the given OUCH token, if any.
@@ -309,7 +304,6 @@ private:
     std::vector<BatchPhaseChange> phase_left_by_instrument_;
     Timestamp now_ = kNineThirty;
     std::uint64_t submitted_command_count_ = 0;
-    std::uint64_t insufficient_output_count_ = 0;
     std::uint64_t unbind_count_ = 0;
     server::ConnectionId next_connection_number_ = 1;
     Command last_command_{};
@@ -415,7 +409,6 @@ public:
         bytes_.push_back(value);
         return *this;
     }
-    Golden& u16(std::uint64_t value) { return big_endian(value, 2); }
     Golden& u32(std::uint64_t value) { return big_endian(value, 4); }
     Golden& u64(std::uint64_t value) { return big_endian(value, 8); }
     Golden& alpha(std::string_view text, std::size_t width) {

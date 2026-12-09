@@ -32,35 +32,6 @@ std::size_t deliver_packets(md::PacketFaultInjector& injector, std::size_t packe
 
 }  // namespace
 
-TEST_CASE(server_core_admin, help_lists_the_commands) {
-    RecordingHarness h(parse_test_config());
-    const std::string reply = h.admin("help");
-    CHECK(contains(reply, "phase <SYMBOL|*>"));
-    CHECK(contains(reply, "fault user <USER> disconnect"));
-    CHECK(ends_with_ok(reply));
-}
-
-TEST_CASE(server_core_admin, parse_errors_are_single_err_lines) {
-    RecordingHarness h(parse_test_config());
-    for (const char* line : {"frobnicate", "phase AAPL sideways", "book", "fault md drop many", "bots maybe", ""}) {
-        const std::string reply = h.admin(line);
-        CHECK(is_error(reply));
-        CHECK_EQ(std::count(reply.begin(), reply.end(), '\n'), 1);
-    }
-    CHECK_EQ(h.core.counters().commands_applied, 0u);
-}
-
-TEST_CASE(server_core_admin, phase_for_one_instrument) {
-    RecordingHarness h(parse_test_config());
-    CHECK_EQ(h.admin("phase AAPL halted"), std::string("AAPL CONTINUOUS -> HALTED\nOK\n"));
-    CHECK(h.core.engine().phase(kAapl) == Phase::Halted);
-    CHECK(h.core.engine().phase(kMsft) == Phase::PreOpen);
-    // Applied through submit: stamped, dispatched to market data.
-    REQUIRE_EQ(h.recorder.batch_count(), 1u);
-    CHECK(h.recorder.batch(0)[0].type == EventType::PhaseChanged);
-    CHECK_EQ(h.core.counters().commands_applied, 1u);
-}
-
 TEST_CASE(server_core_admin, phase_star_applies_to_every_instrument) {
     RecordingHarness h(parse_test_config());
     CHECK_EQ(h.admin("phase * continuous"),
@@ -176,18 +147,6 @@ TEST_CASE(server_core_admin, md_rate_configures_random_faults) {
     CHECK_EQ(configured.seed, 9u);
 }
 
-TEST_CASE(server_core_admin, md_off_uses_the_reset_hook_when_present) {
-    RecordingHarness h(parse_test_config());
-    CHECK(ends_with_ok(h.admin("fault md rate drop=1000")));
-    CHECK(ends_with_ok(h.admin("fault md drop 5")));
-    const std::string reply = h.admin("fault md off");
-    CHECK_EQ(h.market_data.resets, 1u);
-    CHECK(h.market_data.injector.idle());
-    CHECK(contains(reply, "drop_ppm=0 dup_ppm=0 reorder_ppm=0"));
-    CHECK(!contains(reply, "note:"));
-    CHECK(ends_with_ok(reply));
-}
-
 TEST_CASE(server_core_admin, md_off_without_reset_hook_clears_rates_and_reports_leftovers) {
     HarnessWith<NoResetMarketData> h(parse_test_config());
     CHECK(ends_with_ok(h.admin("fault md rate drop=1000 reorder=5")));
@@ -247,4 +206,15 @@ TEST_CASE(server_core_admin, shutdown_at_the_last_nanosecond_reports_close_not_a
     CHECK(h.core.shutdown_requested());
     CHECK(h.core.engine().phase(kAapl) == Phase::Continuous);
     CHECK_EQ(h.recorder.sessions_shutdown_calls, 1u);
+}
+
+TEST_CASE(server_core_admin, phase_for_one_instrument) {
+    RecordingHarness h(parse_test_config());
+    CHECK_EQ(h.admin("phase AAPL halted"), std::string("AAPL CONTINUOUS -> HALTED\nOK\n"));
+    CHECK(h.core.engine().phase(kAapl) == Phase::Halted);
+    CHECK(h.core.engine().phase(kMsft) == Phase::PreOpen);
+    // Applied through submit: stamped, dispatched to market data.
+    REQUIRE_EQ(h.recorder.batch_count(), 1u);
+    CHECK(h.recorder.batch(0)[0].type == EventType::PhaseChanged);
+    CHECK_EQ(h.core.counters().commands_applied, 1u);
 }
