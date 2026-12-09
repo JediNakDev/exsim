@@ -4,16 +4,16 @@
 // that answers requests on its own UDP socket.
 
 #include "test/exsim/support/clients/itch_book_builder.hpp"
-#include <md/itch_publisher.hpp>
+#include "md/itch_publisher.hpp"
 #include "test/exsim/support/clients/moldudp64_receiver.hpp"
-#include <md/retransmission_server.hpp>
-#include <common/clocks.hpp>
-#include <net/poller.hpp>
-#include <net/udp.hpp>
-#include <md/packet_faults.hpp>
-#include <test/exsim/md/md_test_support.hpp>
-#include <test/exsim/support/command_gen.hpp>
-#include <test/framework/test.hpp>
+#include "md/retransmission_server.hpp"
+#include "common/clocks.hpp"
+#include "net/poller.hpp"
+#include "net/udp.hpp"
+#include "md/packet_faults.hpp"
+#include "test/exsim/md/md_test_support.hpp"
+#include "test/exsim/support/command_gen.hpp"
+#include "test/framework/test.hpp"
 
 #include <array>
 #include <cerrno>
@@ -45,7 +45,7 @@ struct UdpRequestSink {
 
 }  // namespace
 
-TEST_CASE(md_udp, loopback_round_trip_with_retransmission) {
+TEST_CASE(loopback_round_trip_with_retransmission) {
     net::UdpReceiver feed_socket;
     net::UdpReceiver retransmission_socket;
     net::UdpReceiver client_request_socket;

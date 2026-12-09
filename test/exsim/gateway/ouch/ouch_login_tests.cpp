@@ -1,6 +1,6 @@
 // SoupBinTCP login, logout and session-control behaviour of OuchConnection.
 
-#include "ouch_test_harness.hpp"
+#include "test/exsim/gateway/ouch/ouch_test_harness.hpp"
 
 using namespace exsim;
 using namespace exsim::gateway::ouch;
@@ -20,7 +20,7 @@ std::string login_rejected_golden(char reason) { return Golden().byte(reason).so
 
 }  // namespace
 
-TEST_CASE(gateway_ouch_login, accepted_login_writes_golden_login_accepted_then_start_of_day) {
+TEST_CASE(accepted_login_writes_golden_login_accepted_then_start_of_day) {
     TestExchange exchange;
     RawSession session(exchange);
     REQUIRE(session.login("alice", "alicepw"));
@@ -35,7 +35,7 @@ TEST_CASE(gateway_ouch_login, accepted_login_writes_golden_login_accepted_then_s
     CHECK(!session.connection().is_replaying());
 }
 
-TEST_CASE(gateway_ouch_login, second_concurrent_login_is_rejected_session_not_available) {
+TEST_CASE(second_concurrent_login_is_rejected_session_not_available) {
     TestExchange exchange;
     RawSession first(exchange);
     REQUIRE(first.login("alice", "alicepw"));
@@ -52,7 +52,7 @@ TEST_CASE(gateway_ouch_login, second_concurrent_login_is_rejected_session_not_av
     CHECK_EQ(exchange.unbind_count(), 0u);
 }
 
-TEST_CASE(gateway_ouch_login, requested_session_must_match_the_current_session) {
+TEST_CASE(requested_session_must_match_the_current_session) {
     TestExchange exchange;
     {
         RawSession mismatched(exchange);
@@ -68,7 +68,7 @@ TEST_CASE(gateway_ouch_login, requested_session_must_match_the_current_session) 
     CHECK(blank.login("alice", "alicepw", 0, ""));
 }
 
-TEST_CASE(gateway_ouch_login, session_settings_come_from_the_exchange_section) {
+TEST_CASE(session_settings_come_from_the_exchange_section) {
     server::ExchangeSection exchange_section;
     exchange_section.soup_session = "DAY1";
     exchange_section.heartbeat_interval_ms = 250;
@@ -88,7 +88,7 @@ TEST_CASE(gateway_ouch_login, session_settings_come_from_the_exchange_section) {
     CHECK_EQ(limits.store_reserve_messages, 20u);
 }
 
-TEST_CASE(gateway_ouch_login, login_request_golden_bytes_are_accepted) {
+TEST_CASE(login_request_golden_bytes_are_accepted) {
     TestExchange exchange;
     RawSession session(exchange);
     // Independent byte layout: username(6) password(10) session(10) sequence(20).

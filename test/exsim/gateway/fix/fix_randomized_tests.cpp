@@ -274,7 +274,7 @@ private:
 
 }  // namespace
 
-TEST_CASE(gateway_fix_randomized, faulty_wire_conversation_matches_model) {
+TEST_CASE(faulty_wire_conversation_matches_model) {
     FaultStatistics statistics;
     for (std::uint64_t seed = 1; seed <= 24; ++seed) {
         RandomizedConversation conversation(seed * 0x9E3779B97F4A7C15ull);

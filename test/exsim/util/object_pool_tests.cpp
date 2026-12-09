@@ -1,14 +1,14 @@
 // exsim::util::ObjectPool: fixed capacity, bounded exhaustion and slot reuse.
 
 #include "test/framework/test.hpp"
-#include <util/object_pool.hpp>
-#include <test/framework/alloc_counter.hpp>
+#include "util/object_pool.hpp"
+#include "test/framework/alloc_counter.hpp"
 
 #include <cstdint>
 
 using exsim::util::ObjectPool;
 
-TEST_CASE(object_pool, pool_holds_exactly_its_capacity_and_reuses_slots) {
+TEST_CASE(pool_holds_exactly_its_capacity_and_reuses_slots) {
     ObjectPool<std::uint64_t> pool(5);
 
     std::uint64_t* objects[5] = {};
@@ -41,7 +41,7 @@ TEST_CASE(object_pool, pool_holds_exactly_its_capacity_and_reuses_slots) {
 // Creates, destroys and re-creates objects through every node, checking the
 // over-aligned address, the capacity limit, each object's value, and that
 // freeing a node leaves its neighbours intact.
-TEST_CASE(object_pool, recreated_objects_keep_their_own_values) {
+TEST_CASE(recreated_objects_keep_their_own_values) {
     struct alignas(64) Record {  // over-aligned like book::Order
         std::uint64_t id;
         std::uint32_t round;

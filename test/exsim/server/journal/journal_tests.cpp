@@ -141,7 +141,7 @@ std::string read_error(const std::string& path, const std::vector<char>& bytes) 
 
 }  // namespace
 
-TEST_CASE(server_core_journal, replay_reproduces_every_dispatched_event) {
+TEST_CASE(replay_reproduces_every_dispatched_event) {
     const TempFile journal{temp_journal_path("replay")};
     RecordingHarness h(parse_test_config(std::string{} + journal_section(journal.path)));
     REQUIRE(h.core.journal_state() == JournalState::Healthy);
@@ -189,7 +189,7 @@ TEST_CASE(server_core_journal, replay_reproduces_every_dispatched_event) {
     CHECK(replay.commands.back().type == CommandType::SetPhase);
 }
 
-TEST_CASE(server_core_journal, zero_flush_interval_never_flushes_from_the_timer) {
+TEST_CASE(zero_flush_interval_never_flushes_from_the_timer) {
     const TempFile journal{temp_journal_path("no-periodic")};
     RecordingHarness h(parse_test_config(journal_section(journal.path, "flush_interval_ms = 0\n")));
     REQUIRE_EQ(h.core.submit(limit_order(1, 1, kAapl, Side::BUY, 1'000'000, 10)), SubmitResult::Applied);
@@ -199,7 +199,7 @@ TEST_CASE(server_core_journal, zero_flush_interval_never_flushes_from_the_timer)
     CHECK(journal_is_readable(journal.path));
 }
 
-TEST_CASE(server_core_journal, failed_flush_with_shutdown_policy_closes_the_exchange) {
+TEST_CASE(failed_flush_with_shutdown_policy_closes_the_exchange) {
     const TempFile journal{temp_journal_path("fail-shutdown")};
     RecordingHarness h(parse_test_config(journal_section(journal.path)));
     for (ClOrdId token = 1; token <= 3; ++token) {
@@ -228,7 +228,7 @@ TEST_CASE(server_core_journal, failed_flush_with_shutdown_policy_closes_the_exch
     CHECK(contains(reply, "journal state=failed path=" + journal.path + " records=3 failures=1 on_failure=shutdown\n"));
 }
 
-TEST_CASE(server_core_journal, failed_append_with_continue_policy_keeps_trading) {
+TEST_CASE(failed_append_with_continue_policy_keeps_trading) {
     const TempFile journal{temp_journal_path("fail-continue")};
     RecordingHarness h(parse_test_config(journal_section(journal.path, "on_failure = continue\n")));
     std::vector<SubmitResult> results;
@@ -249,7 +249,7 @@ TEST_CASE(server_core_journal, failed_append_with_continue_policy_keeps_trading)
     CHECK(!journal_is_readable(journal.path));
 }
 
-TEST_CASE(server_core_journal, header_preserves_full_instrument_identity_and_records_are_compact) {
+TEST_CASE(header_preserves_full_instrument_identity_and_records_are_compact) {
     const TempFile file{temp_journal_path("identity")};
     auto config = parse_test_config();
     auto& instrument = config.instruments.front();
@@ -296,7 +296,7 @@ TEST_CASE(server_core_journal, header_preserves_full_instrument_identity_and_rec
     CHECK_EQ(updated.records[1].output, 7u);
 }
 
-TEST_CASE(server_core_journal, variable_records_roundtrip_all_command_types) {
+TEST_CASE(variable_records_roundtrip_all_command_types) {
     const TempFile file{temp_journal_path("records")};
     const auto config = parse_test_config();
     journal::JournalWriter writer(file.path, {config.engine.engine, config.instruments});
@@ -324,7 +324,7 @@ TEST_CASE(server_core_journal, variable_records_roundtrip_all_command_types) {
 }
 
 // A process killed mid-write leaves a journal cut anywhere.
-TEST_CASE(server_core_journal, every_truncation_is_reported) {
+TEST_CASE(every_truncation_is_reported) {
     const TempFile file{temp_journal_path("damage")};
     const auto config = parse_test_config();
     {
@@ -345,7 +345,7 @@ TEST_CASE(server_core_journal, every_truncation_is_reported) {
     CHECK_EQ(unreported_cuts, 0u);
 }
 
-TEST_CASE(server_core_journal, output_digest_of_a_resting_order_is_pinned) {
+TEST_CASE(output_digest_of_a_resting_order_is_pinned) {
     // Journals outlive builds: a digest change makes every existing schema 3 journal diverge
     // at sequence 0, while tests that write and replay with one build still pass.
     std::array<Event, 2> events{};

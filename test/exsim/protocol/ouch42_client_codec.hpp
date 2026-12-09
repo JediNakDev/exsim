@@ -2,7 +2,7 @@
 #define TEST_EXSIM_PROTOCOL_OUCH42_CLIENT_CODEC_HPP
 // OUCH 4.2 codec functions only a test client needs: request encoders, reply
 // decoders, the replies the exchange never sends, and the span overloads.
-#include <protocol/ouch42.hpp>
+#include "protocol/ouch42.hpp"
 namespace exsim::protocol::ouch42 {
 inline std::size_t encode(const ReplaceOrder& m, char* p, std::size_t n) noexcept {
     if (n < 47 || m.price < 0 || static_cast<std::uint64_t>(m.price) > UINT32_MAX) return 0;

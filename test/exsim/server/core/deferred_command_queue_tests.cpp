@@ -10,7 +10,7 @@
 using exsim::Command;
 using exsim::server::DeferredCommandQueue;
 
-TEST_CASE(deferred_command_queue, fifo_order_survives_wrap_around) {
+TEST_CASE(fifo_order_survives_wrap_around) {
     DeferredCommandQueue queue(3);
     REQUIRE_EQ(queue.capacity(), 4u);
     Command command;

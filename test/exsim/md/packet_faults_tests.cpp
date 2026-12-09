@@ -1,6 +1,10 @@
+// Market data packet faults (`fault md ...`): drop, duplicate, reorder and
+// delay are bounded and reproducible from a seed, and held packets are
+// released in arrival order.
+
 #include "md/packet_faults.hpp"
 #include "md/random.hpp"
-#include "../../framework/test.hpp"
+#include "test/framework/test.hpp"
 
 #include <cstring>
 #include <string>
@@ -29,7 +33,7 @@ void send(PacketFaultInjector& inj, Recorder& rec, int v) {
 
 }  // namespace
 
-TEST_CASE(sim_rng, deterministic_and_bounded) {
+TEST_CASE(deterministic_and_bounded) {
     Rng a(123), b(123), c(124);
     bool differs = false;
     for (int i = 0; i < 1000; ++i) {
@@ -48,7 +52,7 @@ TEST_CASE(sim_rng, deterministic_and_bounded) {
     CHECK(a.chance_ppm(1'000'000));
 }
 
-TEST_CASE(sim_packet_faults, flush_releases_in_arrival_order) {
+TEST_CASE(flush_releases_in_arrival_order) {
     PacketFaultInjector inj(64, 4);
     PacketFaultConfig cfg;
     cfg.reorder_delay = 100;
@@ -64,7 +68,7 @@ TEST_CASE(sim_packet_faults, flush_releases_in_arrival_order) {
     CHECK(rec.seen == (std::vector<int>{4, 1, 2, 3}));
 }
 
-TEST_CASE(sim_packet_faults, clear_faults_stops_new_faults_and_flush_releases_held) {
+TEST_CASE(clear_faults_stops_new_faults_and_flush_releases_held) {
     PacketFaultInjector inj(64, 4);
     PacketFaultConfig cfg;
     cfg.drop_ppm = 1'000'000;
@@ -94,7 +98,7 @@ TEST_CASE(sim_packet_faults, clear_faults_stops_new_faults_and_flush_releases_he
     CHECK(rec.seen == (std::vector<int>{3, 2}));
 }
 
-TEST_CASE(sim_packet_faults, cannot_hold_falls_back_to_delivery) {
+TEST_CASE(cannot_hold_falls_back_to_delivery) {
     PacketFaultInjector inj(2, 1);  // slot too small for an int, one slot
     Recorder rec;
     inj.reorder_next(1);
@@ -103,7 +107,7 @@ TEST_CASE(sim_packet_faults, cannot_hold_falls_back_to_delivery) {
     CHECK_EQ(inj.stats().reordered, 0u);
 }
 
-TEST_CASE(sim_packet_faults, random_faults_are_reproducible_and_conserve_packets) {
+TEST_CASE(random_faults_are_reproducible_and_conserve_packets) {
     auto run = [](std::uint64_t seed, exsim::md::PacketFaultStats& stats) {
         PacketFaultInjector inj(64, 8);
         PacketFaultConfig cfg;

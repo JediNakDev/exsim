@@ -15,7 +15,7 @@
 //     InsufficientOutput with output and engine untouched; the retry with a
 //     roomy buffer must then produce exactly the events of the twin engine.
 
-#include <test/exsim/engine/engine_fixture.hpp>
+#include "test/exsim/engine/engine_fixture.hpp"
 
 #include <algorithm>
 #include <map>
@@ -272,19 +272,15 @@ void run_randomized_invariant_sweep(std::uint64_t seed, int step_count) {
 
 }  // namespace
 
-TEST_CASE(engine_randomized, invariants_hold_after_every_command_seed_1) { run_randomized_invariant_sweep(1, 6000); }
+TEST_CASE(invariants_hold_after_every_command_seed_1) { run_randomized_invariant_sweep(1, 6000); }
 
-TEST_CASE(engine_randomized, invariants_hold_after_every_command_seed_20261103) {
-    run_randomized_invariant_sweep(20261103, 6000);
-}
+TEST_CASE(invariants_hold_after_every_command_seed_20261103) { run_randomized_invariant_sweep(20261103, 6000); }
 
-TEST_CASE(engine_randomized, invariants_hold_after_every_command_seed_deadbeef) {
-    run_randomized_invariant_sweep(0xdeadbeefULL, 6000);
-}
+TEST_CASE(invariants_hold_after_every_command_seed_deadbeef) { run_randomized_invariant_sweep(0xdeadbeefULL, 6000); }
 
 // Every command kind with random fields: the tight-buffer refusal leaves the
 // output untouched, and two engines fed the same stream agree.
-TEST_CASE(engine_contract, retry_randomized_all_commands) {
+TEST_CASE(retry_randomized_all_commands) {
     const EngineConfig config{2, 32};
     EngineFixture a(Phase::PreOpen, 1, config), b(Phase::PreOpen, 1, config);
     EventBuffer short_out(1);
@@ -338,7 +334,7 @@ TEST_CASE(engine_contract, retry_randomized_all_commands) {
 
 // Two engines with a reference price above the band: same events, and executed
 // plus canceled plus live leaves always equals the quantity accepted and amended.
-TEST_CASE(engine_invariants, randomized_commands_and_deterministic_active_fields) {
+TEST_CASE(randomized_commands_and_deterministic_active_fields) {
     MatchingEngine a({2, 32}), b({2, 32});
     for (const char* symbol : {"A", "B"}) {
         InstrumentConfig c = small_instrument_config(symbol);

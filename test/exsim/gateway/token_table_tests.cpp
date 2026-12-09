@@ -1,5 +1,8 @@
+// TokenTable: client order tokens interned in first-seen order, and the
+// refusals a full table or a bad token get.
+
 #include "gateway/token_table.hpp"
-#include "../../framework/test.hpp"
+#include "test/framework/test.hpp"
 
 #include <random>
 #include <string>
@@ -8,7 +11,7 @@
 using exsim::gateway::TokenTable;
 using Status = TokenTable::InternStatus;
 
-TEST_CASE(gateway_token_table, interns_in_first_seen_order) {
+TEST_CASE(interns_in_first_seen_order) {
     TokenTable t(8);
     auto a = t.intern("ORDER0000001  ");
     auto b = t.intern("ORDER0000002  ");
@@ -26,7 +29,7 @@ TEST_CASE(gateway_token_table, interns_in_first_seen_order) {
     CHECK(t.token(0).empty());
 }
 
-TEST_CASE(gateway_token_table, rejects_invalid_and_full) {
+TEST_CASE(rejects_invalid_and_full) {
     TokenTable t(2);
     CHECK(t.intern("").status == Status::Invalid);
     CHECK(t.intern(std::string(21, 'x')).status == Status::Invalid);

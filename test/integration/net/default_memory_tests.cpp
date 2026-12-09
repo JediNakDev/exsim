@@ -5,6 +5,7 @@
 
 #include "test/framework/test.hpp"
 
+#include <fcntl.h>
 #include <csignal>
 #include <cstdint>
 #include <cstdlib>
@@ -74,7 +75,7 @@ std::filesystem::path exchange_binary() {
 
 }  // namespace
 
-TEST_CASE(exchange_process_memory, default_sizes_peak_below_the_limit) {
+TEST_CASE(default_sizes_peak_below_the_limit) {
     char directory_template[] = "/tmp/exsim-memory-XXXXXX";
     const char* directory = ::mkdtemp(directory_template);
     REQUIRE(directory != nullptr);
@@ -89,6 +90,8 @@ TEST_CASE(exchange_process_memory, default_sizes_peak_below_the_limit) {
     REQUIRE(pid >= 0);
     if (pid == 0) {
         ::dup2(ready_pipe[1], STDOUT_FILENO);
+        // Its startup log is not test output.
+        if (const int null = ::open("/dev/null", O_WRONLY); null >= 0) ::dup2(null, STDERR_FILENO);
         ::close(ready_pipe[0]);
         ::close(ready_pipe[1]);
         ::execl(binary.c_str(), binary.c_str(), "--config", config_path.c_str(), nullptr);

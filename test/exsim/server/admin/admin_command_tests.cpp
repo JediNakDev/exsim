@@ -1,3 +1,6 @@
+// Admin command parsing: every command with its arguments, and the usage error
+// an operator mistake gets.
+
 #include "server/admin/admin_command.hpp"
 #include "test/framework/test.hpp"
 
@@ -20,7 +23,7 @@ bool bad(std::string_view line) {
 }
 }  // namespace
 
-TEST_CASE(server_admin, simple_commands) {
+TEST_CASE(simple_commands) {
     CHECK(ok("help").op == AdminOp::Help);
     CHECK(ok("  STATUS \r\n").op == AdminOp::Status);
     CHECK(ok("shutdown").op == AdminOp::Shutdown);
@@ -36,7 +39,7 @@ TEST_CASE(server_admin, simple_commands) {
     CHECK_EQ(deep_book.count, 20u);
 }
 
-TEST_CASE(server_admin, rejects_bad_input) {
+TEST_CASE(rejects_bad_input) {
     CHECK(bad(""));
     CHECK(bad("frobnicate"));
     CHECK(bad("help me"));

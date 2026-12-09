@@ -1,7 +1,7 @@
 // exsim::util::SPSCQueue: capacity, wraparound and cross-thread FIFO order.
 
 #include "test/framework/test.hpp"
-#include <util/spsc_queue.hpp>
+#include "util/spsc_queue.hpp"
 
 #include <cstdint>
 #include <new>
@@ -13,7 +13,7 @@ using exsim::util::SPSCQueue;
 // destructive-interference block, so the two threads never share a line.
 static_assert(alignof(SPSCQueue<std::uint64_t, 4>) == std::hardware_destructive_interference_size);
 
-TEST_CASE(spsc_queue, holds_capacity_minus_one_and_keeps_fifo_across_wraparound) {
+TEST_CASE(holds_capacity_minus_one_and_keeps_fifo_across_wraparound) {
     SPSCQueue<std::uint64_t, 4> queue;
     std::uint64_t next_to_push = 0;
     std::uint64_t next_expected = 0;
@@ -39,7 +39,7 @@ TEST_CASE(spsc_queue, holds_capacity_minus_one_and_keeps_fifo_across_wraparound)
     CHECK_EQ(next_expected, next_to_push);
 }
 
-TEST_CASE(spsc_queue, two_threads_transfer_every_value_in_order) {
+TEST_CASE(two_threads_transfer_every_value_in_order) {
     SPSCQueue<std::uint64_t, 64> queue;  // small ring: producer and consumer both hit full/empty
     constexpr std::uint64_t kValues = 2'000'000;
     std::thread producer([&queue] {

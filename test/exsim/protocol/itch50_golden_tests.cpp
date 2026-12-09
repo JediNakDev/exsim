@@ -1,8 +1,10 @@
-#include "../../framework/test.hpp"
-#include <protocol/itch50.hpp>
+// ITCH 5.0 golden bytes: every message the publisher sends.
+
+#include "test/framework/test.hpp"
+#include "protocol/itch50.hpp"
 #include "test/exsim/protocol/golden_bytes.hpp"
 using namespace exsim::protocol::itch50;
-TEST_CASE(proto_itch50_golden, SystemEvent) {
+TEST_CASE(system_event) {
     std::mt19937 rng(123);
     char gold[12];
     SystemEvent m;
@@ -19,7 +21,7 @@ TEST_CASE(proto_itch50_golden, SystemEvent) {
         check_reencode(m, gold);
     }
 }
-TEST_CASE(proto_itch50_golden, StockDirectory) {
+TEST_CASE(stock_directory) {
     std::mt19937 rng(123);
     char gold[39];
     StockDirectory m;
@@ -48,7 +50,7 @@ TEST_CASE(proto_itch50_golden, StockDirectory) {
         check_reencode(m, gold);
     }
 }
-TEST_CASE(proto_itch50_golden, StockTradingAction) {
+TEST_CASE(stock_trading_action) {
     std::mt19937 rng(123);
     char gold[25];
     StockTradingAction m;
@@ -67,7 +69,7 @@ TEST_CASE(proto_itch50_golden, StockTradingAction) {
         check_reencode(m, gold);
     }
 }
-TEST_CASE(proto_itch50_golden, AddOrder) {
+TEST_CASE(add_order) {
     std::mt19937 rng(123);
     char gold[36];
     AddOrder m;
@@ -88,7 +90,7 @@ TEST_CASE(proto_itch50_golden, AddOrder) {
         check_reencode(m, gold);
     }
 }
-TEST_CASE(proto_itch50_golden, AddOrderMPID) {
+TEST_CASE(add_order_mpid) {
     std::mt19937 rng(123);
     char gold[40];
     AddOrderMPID m;
@@ -110,7 +112,7 @@ TEST_CASE(proto_itch50_golden, AddOrderMPID) {
         check_reencode(m, gold);
     }
 }
-TEST_CASE(proto_itch50_golden, OrderExecuted) {
+TEST_CASE(order_executed) {
     std::mt19937 rng(123);
     char gold[31];
     OrderExecuted m;
@@ -128,7 +130,7 @@ TEST_CASE(proto_itch50_golden, OrderExecuted) {
         check_reencode(m, gold);
     }
 }
-TEST_CASE(proto_itch50_golden, OrderExecutedWithPrice) {
+TEST_CASE(order_executed_with_price) {
     std::mt19937 rng(123);
     char gold[36];
     OrderExecutedWithPrice m;
@@ -148,7 +150,7 @@ TEST_CASE(proto_itch50_golden, OrderExecutedWithPrice) {
         check_reencode(m, gold);
     }
 }
-TEST_CASE(proto_itch50_golden, OrderCancel) {
+TEST_CASE(order_cancel) {
     std::mt19937 rng(123);
     char gold[23];
     OrderCancel m;
@@ -165,7 +167,7 @@ TEST_CASE(proto_itch50_golden, OrderCancel) {
         check_reencode(m, gold);
     }
 }
-TEST_CASE(proto_itch50_golden, OrderDelete) {
+TEST_CASE(order_delete) {
     std::mt19937 rng(123);
     char gold[19];
     OrderDelete m;
@@ -181,7 +183,7 @@ TEST_CASE(proto_itch50_golden, OrderDelete) {
         check_reencode(m, gold);
     }
 }
-TEST_CASE(proto_itch50_golden, OrderReplace) {
+TEST_CASE(order_replace) {
     std::mt19937 rng(123);
     char gold[35];
     OrderReplace m;
@@ -200,7 +202,7 @@ TEST_CASE(proto_itch50_golden, OrderReplace) {
         check_reencode(m, gold);
     }
 }
-TEST_CASE(proto_itch50_golden, Trade) {
+TEST_CASE(trade) {
     std::mt19937 rng(123);
     char gold[44];
     Trade m;
@@ -222,7 +224,7 @@ TEST_CASE(proto_itch50_golden, Trade) {
         check_reencode(m, gold);
     }
 }
-TEST_CASE(proto_itch50_golden, CrossTrade) {
+TEST_CASE(cross_trade) {
     std::mt19937 rng(123);
     char gold[40];
     CrossTrade m;
@@ -242,7 +244,7 @@ TEST_CASE(proto_itch50_golden, CrossTrade) {
         check_reencode(m, gold);
     }
 }
-TEST_CASE(proto_itch50_golden, NetOrderImbalance) {
+TEST_CASE(net_order_imbalance) {
     std::mt19937 rng(123);
     char gold[50];
     NetOrderImbalance m;

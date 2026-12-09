@@ -1,17 +1,16 @@
-#include "test/exsim/engine/live_orders.hpp"
-// Query API contracts, output preflight (InsufficientOutput leaves
-// engine and output unchanged) and order slot reuse at full capacity.
+// Engine queries (depth, level orders, order and instrument lookup) and the
+// bounded EventBuffer the engine writes its output to.
 
-#include <test/exsim/engine/engine_fixture.hpp>
-#include <test/framework/alloc_counter.hpp>
+#include "test/exsim/engine/engine_fixture.hpp"
+#include "test/exsim/engine/live_orders.hpp"
 
 #include <cstdio>
 #include <limits>
-#include <random>
+#include <stdexcept>
 
 using namespace engine_fixture;
 
-TEST_CASE(engine_queries, depth_and_level_orders_in_priority_order_with_truncation) {
+TEST_CASE(depth_and_level_orders_in_priority_order_with_truncation) {
     EngineFixture fixture;
     fixture.apply(limit_order(kAliceSession, 1, Side::BUY, 90, 5));
     fixture.apply(limit_order(kAliceSession, 2, Side::BUY, 100, 6));
@@ -63,7 +62,7 @@ TEST_CASE(engine_queries, depth_and_level_orders_in_priority_order_with_truncati
     CHECK(!fixture.engine.last_trade_price(2).has_value());
 }
 
-TEST_CASE(engine_queries, find_order_by_order_id_and_by_session_token) {
+TEST_CASE(find_order_by_order_id_and_by_session_token) {
     EngineFixture fixture(Phase::Continuous, 2);
     CHECK(testsupport::live_orders(fixture.engine).empty());
     fixture.apply(limit_order(kAliceSession, 1, Side::BUY, 100, 5, 2));   // 1
@@ -92,7 +91,7 @@ TEST_CASE(engine_queries, find_order_by_order_id_and_by_session_token) {
     check_book_invariants(fixture.engine);
 }
 
-TEST_CASE(engine_instruments, find_instrument_by_symbol_after_many_instruments) {
+TEST_CASE(find_instrument_by_symbol_after_many_instruments) {
     MatchingEngine engine(EngineConfig{41, 8});  // room for one more, so only the symbol can reject
     char symbol[16] = {};
     for (int i = 0; i < 40; ++i) {
@@ -114,4 +113,33 @@ TEST_CASE(engine_instruments, find_instrument_by_symbol_after_many_instruments) 
     CHECK_EQ(engine.find_instrument(nul_symbol_config.symbol), InstrumentId{0});
     CHECK_EQ(engine.instrument_count(), std::size_t{40});
     CHECK_EQ(engine.add_instrument(small_instrument_config("S40")), InstrumentId{41});
+}
+
+TEST_CASE(event_buffer_is_bounded) {
+    EventBuffer out(2);
+    Event* const first = out.push(EventType::Fill, 3, 7);
+    REQUIRE(first != nullptr);
+    CHECK(first->type == EventType::Fill);
+    CHECK_EQ(first->instrument, 3u);
+    CHECK_EQ(first->ts, 7u);
+    CHECK_EQ(first->fill.qty, 0u);
+    CHECK(out.push(EventType::Rested, 0, 0) == first + 1);
+    CHECK(out.push(EventType::Rested, 0, 0) == nullptr);
+    CHECK_EQ(out.size(), 2u);
+    CHECK_EQ(out.capacity(), 2u);
+    CHECK_EQ(out.end() - out.begin(), 2);
+    CHECK(!out.can_append(1));
+    out.clear();
+    CHECK_EQ(out.remaining(), out.capacity());
+    CHECK(out.can_append(2));
+    EventBuffer empty(0);
+    CHECK(empty.push(EventType::Rested, 0, 0) == nullptr);
+    CHECK_EQ(required_event_capacity({2, 10}), 28u);
+    bool rejected = false;
+    try {
+        (void)required_event_capacity({65536, 10});
+    } catch (const std::invalid_argument&) {
+        rejected = true;
+    }
+    CHECK(rejected);
 }

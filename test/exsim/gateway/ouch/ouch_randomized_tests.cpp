@@ -4,7 +4,7 @@
 // (token reuse, gateway rejects, X/U semantics, cancel-on-disconnect) and
 // SoupBinTCP recovery across random disconnects.
 
-#include "ouch_test_harness.hpp"
+#include "test/exsim/gateway/ouch/ouch_test_harness.hpp"
 
 #include <algorithm>
 #include <map>
@@ -461,12 +461,6 @@ void run_randomized_conversation(std::uint64_t seed, int steps) {
 
 }  // namespace
 
-TEST_CASE(gateway_ouch_randomized, conversation_matches_reference_model_seed_1) {
-    run_randomized_conversation(1, 4000);
-}
-TEST_CASE(gateway_ouch_randomized, conversation_matches_reference_model_seed_2) {
-    run_randomized_conversation(2, 4000);
-}
-TEST_CASE(gateway_ouch_randomized, conversation_matches_reference_model_seed_3) {
-    run_randomized_conversation(20261103, 4000);
-}
+TEST_CASE(conversation_matches_reference_model_seed_1) { run_randomized_conversation(1, 4000); }
+TEST_CASE(conversation_matches_reference_model_seed_2) { run_randomized_conversation(2, 4000); }
+TEST_CASE(conversation_matches_reference_model_seed_3) { run_randomized_conversation(20261103, 4000); }

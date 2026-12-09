@@ -3,13 +3,13 @@
 // tests, which drive MatchingEngine::handle.
 
 #include "test/framework/test.hpp"
-#include <book/order_book.hpp>
-#include <test/framework/alloc_counter.hpp>
+#include "book/order_book.hpp"
+#include "test/framework/alloc_counter.hpp"
 
 using namespace exsim;
 using namespace exsim::book;
 
-TEST_CASE(order_book, resting_keeps_fifo_and_never_matches_a_crossed_book) {
+TEST_CASE(resting_keeps_fifo_and_never_matches_a_crossed_book) {
     OrderBookStorage storage(3);
     OrderBook book(101, storage);
     CHECK_EQ(book.best_bid_tick(), kNoBidTick);
@@ -34,7 +34,7 @@ TEST_CASE(order_book, resting_keeps_fifo_and_never_matches_a_crossed_book) {
     CHECK_EQ(book.total_leaves(Side::SELL), 8u);
 }
 
-TEST_CASE(order_book, reduce_and_remove_update_level_side_totals_and_best_ticks) {
+TEST_CASE(reduce_and_remove_update_level_side_totals_and_best_ticks) {
     OrderBookStorage storage(4);
     OrderBook book(101, storage);
     Order* const best_bid = book.rest_order(1, 60, 15, Side::BUY, 0);
@@ -63,7 +63,7 @@ TEST_CASE(order_book, reduce_and_remove_update_level_side_totals_and_best_ticks)
     CHECK_EQ(book.total_leaves(Side::SELL), 0u);
 }
 
-TEST_CASE(order_book, next_tick_reaches_both_ladder_edges_on_both_sides) {
+TEST_CASE(next_tick_reaches_both_ladder_edges_on_both_sides) {
     OrderBookStorage storage(4);
     OrderBook book(1001, storage);
     Order* const low_bid = book.rest_order(1, 0, 1, Side::BUY, 0);
@@ -86,7 +86,7 @@ TEST_CASE(order_book, next_tick_reaches_both_ladder_edges_on_both_sides) {
     CHECK(!book.next_tick(Side::SELL, 1, true).has_value());
 }
 
-TEST_CASE(order_book, books_on_one_storage_share_capacity_and_order_ids_but_not_levels) {
+TEST_CASE(books_on_one_storage_share_capacity_and_order_ids_but_not_levels) {
     OrderBookStorage storage(3);
     OrderBook first_book(201, storage);
     OrderBook second_book(201, storage);
@@ -115,8 +115,8 @@ TEST_CASE(order_book, books_on_one_storage_share_capacity_and_order_ids_but_not_
     CHECK_EQ(second_book.best_ask_tick(), 100);
 }
 
-TEST_CASE(order_book, nothing_allocates_after_construction) {
-    if (!testfw::allocation_counting_available()) return;
+TEST_CASE(nothing_allocates_after_construction) {
+    if (!testfw::allocation_counting_available()) SKIP("this build cannot count allocations");
     OrderBookStorage storage(2);
     OrderBook book(101, storage);
     std::size_t count;

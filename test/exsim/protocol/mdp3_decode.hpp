@@ -1,7 +1,7 @@
 #ifndef TEST_EXSIM_PROTOCOL_MDP3_DECODE_HPP
 #define TEST_EXSIM_PROTOCOL_MDP3_DECODE_HPP
 // Typed MDP 3.0 decoders. Production code never decodes MDP messages; only tests do.
-#include <protocol/mdp3.hpp>
+#include "protocol/mdp3.hpp"
 
 namespace exsim::protocol::mdp3 {
 

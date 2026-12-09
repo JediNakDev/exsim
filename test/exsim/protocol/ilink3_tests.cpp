@@ -1,3 +1,5 @@
+// iLink 3 SBE encoding: a root message and its variable tail written in place.
+
 #include "protocol/ilink3.hpp"
 #include "test/framework/test.hpp"
 
@@ -8,7 +10,7 @@ namespace schema = wire::schema;
 namespace cme = exsim::protocol::cme;
 using exsim::protocol::Status;
 
-TEST_CASE(proto_ilink3, root_encode_writes_root_and_tail_in_place) {
+TEST_CASE(root_encode_writes_root_and_tail_in_place) {
     using M = schema::Negotiate500;
     wire::Root<M> root;
     REQUIRE(root.set(M::AccessKeyID, "KEY"));

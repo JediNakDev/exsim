@@ -1,3 +1,6 @@
+// CME SBE framing: iLink frames split or coalesced on TCP, MDP packets and
+// group padding, group lengths, and exact PRICE9 conversion.
+
 #include "test/framework/test.hpp"
 #include "protocol/cme_sbe.hpp"
 
@@ -22,7 +25,7 @@ std::vector<char> limits_packet() {
 }
 }  // namespace
 
-TEST_CASE(proto_cme_sbe, ilink_partial_and_coalesced_frames) {
+TEST_CASE(ilink_partial_and_coalesced_frames) {
     std::array<char, 64> bytes{};
     const std::array<char, 3> body{1, 2, 3};
     const auto size = cme::encode_ilink({3, 500, 8, 9}, body, bytes);
@@ -40,7 +43,7 @@ TEST_CASE(proto_cme_sbe, ilink_partial_and_coalesced_frames) {
     CHECK_EQ(message.header.template_id, 503);
 }
 
-TEST_CASE(proto_cme_sbe, published_mdp_packet_and_group_padding) {
+TEST_CASE(published_mdp_packet_and_group_padding) {
     const auto bytes = limits_packet();
     cme::MdpPacketView packet;
     REQUIRE_EQ(cme::decode_mdp_packet(bytes, packet), Status::ok);
@@ -73,7 +76,7 @@ TEST_CASE(proto_cme_sbe, published_mdp_packet_and_group_padding) {
              std::string_view(packet.messages.data(), packet.messages.size()));
 }
 
-TEST_CASE(proto_cme_sbe, group_checks_lengths_and_uses_acting_stride) {
+TEST_CASE(group_checks_lengths_and_uses_acting_stride) {
     std::array<char, 15> bytes{};
     cme::store_le(bytes.data(), std::uint16_t{6});
     bytes[2] = 2;
@@ -92,7 +95,7 @@ TEST_CASE(proto_cme_sbe, group_checks_lengths_and_uses_acting_stride) {
     CHECK_EQ(group.encoded_size, 3u);
 }
 
-TEST_CASE(proto_cme_sbe, price9_exact_conversion_and_boundaries) {
+TEST_CASE(price9_exact_conversion_and_boundaries) {
     exsim::Price price = 123;
     CHECK(!cme::price_from_price9(cme::kNullPrice9, price));
     CHECK_EQ(price, 123);

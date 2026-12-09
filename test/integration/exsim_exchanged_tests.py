@@ -68,12 +68,15 @@ class Trader:
                 raise AssertionError(f"order rejected: {frame!r}")
         raise AssertionError(f"missing event {kind!r}")
 
-    def order(self, token, side, quantity=100, price=1500000, expected=b"A"):
+    def enter(self, token, side, quantity=100, price=1500000):
         message = (b"O" + token.encode().ljust(14) + side + struct.pack("!I", quantity)
                    + b"AAPL    " + struct.pack("!II", price, 99999)
                    + b"TEST" + b"Y" + b"A" + b"N" + struct.pack("!I", 0) + b"N" + b" ")
         assert len(message) == 49
         self.send(b"U" + message)
+
+    def order(self, token, side, quantity=100, price=1500000, expected=b"A"):
+        self.enter(token, side, quantity, price)
         return self.event(expected)
 
     def close(self):
@@ -229,6 +232,42 @@ class ExsimExchangedTests(unittest.TestCase):
         self.assertIn("OK", exchange.admin("shutdown"))
         self.assertEqual(exchange.process.wait(timeout=10), 0)
         self.assertFalse(exchange.socket.exists())
+
+    def test_delayed_user_orders_arrive_late_and_in_send_order(self):
+        exchange = self.start()
+        trader = Trader(exchange.ready["orderEntryPort"], "ALICE", "alice")
+        self.addCleanup(trader.close)
+        self.assertIn("OK", exchange.admin("fault user ALICE delay 300000"))
+        sent = time.monotonic()
+        trader.enter("SLOW", b"B")
+        time.sleep(0.05)
+        # A shorter delay for a later order never lets it overtake the first.
+        self.assertIn("OK", exchange.admin("fault user ALICE delay 1000"))
+        trader.enter("FAST", b"B")
+        self.assertEqual(trader.event(b"A")[9:23].strip(), b"SLOW")
+        self.assertGreaterEqual(time.monotonic() - sent, 0.3)
+        self.assertEqual(trader.event(b"A")[9:23].strip(), b"FAST")
+        self.assertIn("OK", exchange.admin("fault user ALICE off"))
+        trader.order("NOW", b"B")
+        self.assertIn("orders live=3", exchange.admin("status"))
+
+    def test_disconnect_fault_closes_only_that_user(self):
+        exchange = self.start()
+        port = exchange.ready["orderEntryPort"]
+        alice = Trader(port, "ALICE", "alice")
+        self.addCleanup(alice.close)
+        bob = Trader(port, "BOB", "bob")
+        self.addCleanup(bob.close)
+        alice.order("ALICE1", b"B")
+        self.assertIn("OK", exchange.admin("fault user ALICE disconnect"))
+        with self.assertRaises(AssertionError):
+            while True:
+                alice.receive()  # until the exchange closes the connection
+        bob.order("BOB1", b"S", price=1600000)
+        # ALICE has cancel_on_disconnect, so only BOB's order is live.
+        self.assertIn("orders live=1", exchange.admin("status"))
+        again = Trader(port, "ALICE", "alice")  # ALICE can log in again
+        self.addCleanup(again.close)
 
     def test_admin_answers_one_line_per_connection_however_it_arrives(self):
         instrument = CONFIG[CONFIG.index("[instrument AAPL]"):CONFIG.index("[user")].replace("AAPL", "ERR")
@@ -460,6 +499,3 @@ class ExsimExchangedTests(unittest.TestCase):
             fix_wait(sock, b"39=2\x01")
         self.assertIn("orders live=0", exchange.admin("status"))
 
-
-if __name__ == "__main__":
-    unittest.main(verbosity=2)

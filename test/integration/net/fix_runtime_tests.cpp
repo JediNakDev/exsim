@@ -1,3 +1,6 @@
+// The FIX gateway over real TCP: Logon, orders, matching and Logout, and the
+// feed send failures in the shutdown summary.
+
 #include "server/admin/core_admin.hpp"
 #include "server/runtime/server_runtime.hpp"
 #include "test/exsim/gateway/fix/fix_test_support.hpp"
@@ -74,7 +77,7 @@ exsim::server::ServerRuntimeOptions fix_options() {
 }
 }  // namespace
 
-TEST_CASE(fix_runtime, tcp_logon_orders_matching_and_logout) {
+TEST_CASE(tcp_logon_orders_matching_and_logout) {
     Runtime runtime(fix_config(), fix_options());
     REQUIRE(runtime.start().empty());
     CHECK_NE(runtime.listen_endpoint<exsim::server::runtime::FixGateway>().port,
@@ -106,7 +109,7 @@ TEST_CASE(fix_runtime, tcp_logon_orders_matching_and_logout) {
 // while ITCH repeats End of Session every heartbeat to a broadcast address
 // (no SO_BROADCAST, so every send fails). The shutdown summary must count
 // those sends too, and nothing may send after it.
-TEST_CASE(fix_runtime, shutdown_summary_counts_feed_send_failures_during_the_drain) {
+TEST_CASE(shutdown_summary_counts_feed_send_failures_during_the_drain) {
     exsim::server::ServerConfig config;
     std::string error;
     REQUIRE(exsim::server::load_config("config/examples/exchange.conf", config, error));

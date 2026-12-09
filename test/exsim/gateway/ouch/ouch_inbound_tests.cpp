@@ -1,7 +1,7 @@
 // Inbound mapping: OUCH 4.2 request bytes to engine commands, and the
 // requests the gateway answers or ignores itself.
 
-#include "ouch_test_harness.hpp"
+#include "test/exsim/gateway/ouch/ouch_test_harness.hpp"
 
 using namespace exsim;
 using namespace exsim::gateway::ouch;
@@ -79,7 +79,7 @@ void login_alice(RawSession& session) {
 
 }  // namespace
 
-TEST_CASE(gateway_ouch_inbound, unsupported_instructions_are_rejected_with_reason_o) {
+TEST_CASE(unsupported_instructions_are_rejected_with_reason_o) {
     TestExchange exchange;
     RawSession session(exchange);
     login_alice(session);
@@ -109,7 +109,7 @@ TEST_CASE(gateway_ouch_inbound, unsupported_instructions_are_rejected_with_reaso
     CHECK(session.connection().state() == OuchConnectionState::LoggedIn);
 }
 
-TEST_CASE(gateway_ouch_inbound, standard_capacity_and_customer_codes_are_accepted) {
+TEST_CASE(standard_capacity_and_customer_codes_are_accepted) {
     TestExchange exchange;
     RawSession session(exchange);
     login_alice(session);
@@ -127,7 +127,7 @@ TEST_CASE(gateway_ouch_inbound, standard_capacity_and_customer_codes_are_accepte
     CHECK_EQ(exchange.submitted_command_count(), 12u);
 }
 
-TEST_CASE(gateway_ouch_inbound, duplicate_tokens_are_ignored_for_the_whole_day) {
+TEST_CASE(duplicate_tokens_are_ignored_for_the_whole_day) {
     TestExchange exchange;
     RawSession session(exchange);
     login_alice(session);
@@ -155,7 +155,7 @@ TEST_CASE(gateway_ouch_inbound, duplicate_tokens_are_ignored_for_the_whole_day) 
     CHECK_EQ(exchange.user_state(1).statistics().duplicate_tokens_ignored, 3u);
 }
 
-TEST_CASE(gateway_ouch_inbound, full_token_table_rejects_with_reason_o) {
+TEST_CASE(full_token_table_rejects_with_reason_o) {
     TestExchangeConfig config = TestExchangeConfig::standard();
     config.limits.max_tokens = 2;
     TestExchange exchange(config);
@@ -172,7 +172,7 @@ TEST_CASE(gateway_ouch_inbound, full_token_table_rejects_with_reason_o) {
     CHECK_EQ(exchange.submitted_command_count(), 2u);
 }
 
-TEST_CASE(gateway_ouch_inbound, replace_that_changes_engine_tif_or_post_only_is_rejected_with_reason_o) {
+TEST_CASE(replace_that_changes_engine_tif_or_post_only_is_rejected_with_reason_o) {
     TestExchange exchange;
     RawSession session(exchange);
     login_alice(session);
@@ -194,7 +194,7 @@ TEST_CASE(gateway_ouch_inbound, replace_that_changes_engine_tif_or_post_only_is_
     CHECK_EQ(session.take_types(), "U");
 }
 
-TEST_CASE(gateway_ouch_inbound, enter_order_golden_bytes_map_to_new_order) {
+TEST_CASE(enter_order_golden_bytes_map_to_new_order) {
     TestExchange exchange;
     RawSession session(exchange);
     login_alice(session);
@@ -219,7 +219,7 @@ TEST_CASE(gateway_ouch_inbound, enter_order_golden_bytes_map_to_new_order) {
     CHECK_EQ(exchange.user_state(1).find_cl_ord_id(padded_token("T1")), ClOrdId{1});
 }
 
-TEST_CASE(gateway_ouch_inbound, cancel_golden_bytes_map_to_cancel_order) {
+TEST_CASE(cancel_golden_bytes_map_to_cancel_order) {
     TestExchange exchange;
     RawSession session(exchange);
     login_alice(session);
@@ -235,7 +235,7 @@ TEST_CASE(gateway_ouch_inbound, cancel_golden_bytes_map_to_cancel_order) {
     CHECK_EQ(command.cancel.reduce_to_total_qty, Quantity{40});
 }
 
-TEST_CASE(gateway_ouch_inbound, replace_golden_bytes_map_to_replace_order) {
+TEST_CASE(replace_golden_bytes_map_to_replace_order) {
     TestExchange exchange;
     RawSession session(exchange);
     login_alice(session);
@@ -254,7 +254,7 @@ TEST_CASE(gateway_ouch_inbound, replace_golden_bytes_map_to_replace_order) {
     CHECK(command.replace.force_priority_loss);
 }
 
-TEST_CASE(gateway_ouch_inbound, replace_of_an_unknown_token_is_ignored) {
+TEST_CASE(replace_of_an_unknown_token_is_ignored) {
     TestExchange exchange;
     RawSession session(exchange);
     login_alice(session);

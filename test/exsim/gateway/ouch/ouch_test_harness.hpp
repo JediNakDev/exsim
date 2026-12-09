@@ -17,7 +17,7 @@
 #include "gateway/ouch/ouch_user_state.hpp"
 #include "engine/matching_engine.hpp"
 #include "server/core/session_dispatch_set.hpp"
-#include "../../../framework/test.hpp"
+#include "test/framework/test.hpp"
 
 #include <cstring>
 #include <limits>

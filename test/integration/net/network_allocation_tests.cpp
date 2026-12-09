@@ -3,10 +3,10 @@
 // which reports nothing under ASan/TSan, so the test is skipped there.
 #include <algorithm>
 #include <cerrno>
-#include <common/clocks.hpp>
+#include "common/clocks.hpp"
 #include "test/exsim/support/clients/tcp_client.hpp"
-#include <net/tcp_server.hpp>
-#include <net/udp.hpp>
+#include "net/tcp_server.hpp"
+#include "net/udp.hpp"
 #include <span>
 
 #include "test/framework/alloc_counter.hpp"
@@ -34,8 +34,8 @@ struct EchoEveryByteHandler {
 };
 }  // namespace
 
-TEST_CASE(Network, connect_echo_close_and_udp_cycles_allocate_nothing_after_setup) {
-    if (!testfw::allocation_counting_available()) return;
+TEST_CASE(connect_echo_close_and_udp_cycles_allocate_nothing_after_setup) {
+    if (!testfw::allocation_counting_available()) SKIP("this build cannot count allocations");
     using namespace exsim::common;
     using namespace exsim::net;
     Poller poller;

@@ -619,6 +619,15 @@ private:
     return types;
 }
 
+// The first message of `type`, or nullptr.
+[[nodiscard]] inline const ParsedFixMessage* first_of_type(const std::vector<ParsedFixMessage>& messages,
+                                                           std::string_view type) {
+    for (const auto& message : messages) {
+        if (message.type() == type) return &message;
+    }
+    return nullptr;
+}
+
 // Expected exchange-to-client frame: header with SendingTime at the session start.
 [[nodiscard]] inline std::string exchange_message(std::string_view type, std::uint64_t sequence,
                                                   std::string_view fields, std::string_view target = "CLIENT1") {

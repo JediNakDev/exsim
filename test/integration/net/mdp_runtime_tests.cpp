@@ -1,3 +1,7 @@
+// The CME profile over real sockets: FIX orders with MDP A/B feeds, snapshots
+// and TCP recovery, failed sends in `status`, iLink fills that match MDP
+// trades, and an over-limit order rejected while the exchange keeps running.
+
 #include "server/admin/core_admin.hpp"
 #include "server/runtime/server_runtime.hpp"
 #include "test/exsim/gateway/fix/fix_test_support.hpp"
@@ -160,7 +164,7 @@ void ilink_logon(int fd, const server::UserConfig& user, std::uint64_t uuid, con
 }
 }  // namespace
 
-TEST_CASE(mdp_runtime, fix_orders_udp_redundancy_snapshots_and_tcp_recovery) {
+TEST_CASE(fix_orders_udp_redundancy_snapshots_and_tcp_recovery) {
     Feeds feeds;
     server::ServerConfig config;
     std::string error;
@@ -221,7 +225,7 @@ TEST_CASE(mdp_runtime, fix_orders_udp_redundancy_snapshots_and_tcp_recovery) {
 
 // Broadcast without SO_BROADCAST fails on both macOS and Linux, so every MDP
 // feed send fails; status shows the count while the exchange runs.
-TEST_CASE(mdp_runtime, status_counts_udp_send_failures) {
+TEST_CASE(status_counts_udp_send_failures) {
     Feeds feeds;
     for (const bool broadcast : {false, true}) {
         server::ServerConfig config;
@@ -245,7 +249,7 @@ TEST_CASE(mdp_runtime, status_counts_udp_send_failures) {
     }
 }
 
-TEST_CASE(ilink_runtime, private_fills_correlate_with_mdp_and_replay_over_real_sockets) {
+TEST_CASE(private_fills_correlate_with_mdp_and_replay_over_real_sockets) {
     namespace ilink = protocol::ilink3;
     namespace schema = ilink::schema;
     Feeds feeds;
@@ -314,7 +318,7 @@ TEST_CASE(ilink_runtime, private_fills_correlate_with_mdp_and_replay_over_real_s
 
 // A level total past MDP's Int32 quantity would stop the feed and end the
 // trading day for every session, so the engine refuses the order instead.
-TEST_CASE(mdp_runtime, an_order_past_the_level_quantity_limit_is_rejected_and_the_exchange_keeps_running) {
+TEST_CASE(an_order_past_the_level_quantity_limit_is_rejected_and_the_exchange_keeps_running) {
     Feeds feeds;
     std::string text = feeds.config_text();
     const std::string_view small_qty = "max_order_qty = 1000\n";

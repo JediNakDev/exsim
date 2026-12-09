@@ -80,11 +80,11 @@ unit: $(BUILD)/unit_tests
 	./$(BUILD)/unit_tests $(FILTER)
 $(BUILD)/integration_tests: $(call obj,test/main.cpp $(INTEGRATION_SRCS)) $(LIB_OBJS) $(TEST_LIB_OBJS)
 	$(CXX) $(LDFLAGS) $^ -o $@ $(LDLIBS)
-# FILTER goes to both runners (substring for native cases, -k for Python). A runner that matches
-# nothing exits 2 (native) or 5 (Python 3.12+); that is not a failure.
+# FILTER goes to both runners as a substring of "suite.name". A runner that matches nothing exits 2;
+# that is not a failure.
 integration: apps $(BUILD)/integration_tests $(BUILD)/exsim_wire_bench
 	EXSIM_BUILD=$(BUILD) ./$(BUILD)/integration_tests $(FILTER); [ $$? -eq 0 -o $$? -eq 2 ]
-	EXSIM_BUILD=$(BUILD) python3 -B -m unittest discover -v -s test/integration -p '*_test.py' $(if $(FILTER),-k '$(FILTER)'); [ $$? -eq 0 -o $$? -eq 5 ]
+	EXSIM_BUILD=$(BUILD) python3 -B test/framework/run_python.py $(FILTER); [ $$? -eq 0 -o $$? -eq 2 ]
 test: unit integration
 clean:
 	rm -rf $(BUILD)

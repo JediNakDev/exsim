@@ -189,6 +189,3 @@ class WireBenchTests(unittest.TestCase):
                 self.assertEqual(self.finish(bench), (-number, ""))  # ended by the same signal, with no message
                 wait_for(lambda: gone(exchange), "exit of the exchange")
 
-
-if __name__ == "__main__":
-    unittest.main(verbosity=2)

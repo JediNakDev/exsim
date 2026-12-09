@@ -11,7 +11,7 @@ using namespace exsim;
 using namespace exsim::server;
 using namespace exsim::server::core_test;
 
-TEST_CASE(server_core_faults, reject_counts_are_set_and_consumed_one_by_one) {
+TEST_CASE(reject_counts_are_set_and_consumed_one_by_one) {
     RecordingHarness h(parse_test_config());
     CHECK_EQ(h.admin("fault user ALICE reject 2"),
              std::string("user ALICE session=1 reject=2 delay_us=0 drop_out=0 disconnect=no\nOK\n"));
@@ -31,7 +31,7 @@ TEST_CASE(server_core_faults, reject_counts_are_set_and_consumed_one_by_one) {
     CHECK(!h.core.consume_injected_reject(1));
 }
 
-TEST_CASE(server_core_faults, inbound_delay_in_microseconds) {
+TEST_CASE(inbound_delay_in_microseconds) {
     RecordingHarness h(parse_test_config());
     CHECK_EQ(h.admin("fault user BOB delay 250"),
              std::string("user BOB session=2 reject=0 delay_us=250 drop_out=0 disconnect=no\nOK\n"));
@@ -42,7 +42,7 @@ TEST_CASE(server_core_faults, inbound_delay_in_microseconds) {
     CHECK_EQ(h.core.inbound_delay_ns(2), 0u);
 }
 
-TEST_CASE(server_core_faults, disconnect_requests_are_taken_once_in_config_order) {
+TEST_CASE(disconnect_requests_are_taken_once_in_config_order) {
     RecordingHarness h(parse_test_config());
     REQUIRE(h.core.bind(1, 11));
     REQUIRE(h.core.bind(2, 12));
@@ -67,7 +67,7 @@ TEST_CASE(server_core_faults, disconnect_requests_are_taken_once_in_config_order
     CHECK(!h.core.user_faults(1)->disconnect_requested);
 }
 
-TEST_CASE(server_core_faults, off_clears_everything_for_that_user_only) {
+TEST_CASE(off_clears_everything_for_that_user_only) {
     RecordingHarness h(parse_test_config());
     REQUIRE(h.core.bind(1, 11));
     CHECK(ends_with_ok(h.admin("fault user ALICE reject 3")));
@@ -82,7 +82,7 @@ TEST_CASE(server_core_faults, off_clears_everything_for_that_user_only) {
     CHECK(h.core.consume_injected_reject(2));
 }
 
-TEST_CASE(server_core_faults, unbind_drops_a_pending_disconnect_request) {
+TEST_CASE(unbind_drops_a_pending_disconnect_request) {
     RecordingHarness h(parse_test_config());
     REQUIRE(h.core.bind(3, 13));
     CHECK(ends_with_ok(h.admin("fault user CAROL disconnect")));

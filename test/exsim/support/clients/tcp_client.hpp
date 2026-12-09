@@ -1,8 +1,8 @@
 #ifndef EXSIM_TEST_SUPPORT_TCP_CLIENT_HPP
 #define EXSIM_TEST_SUPPORT_TCP_CLIENT_HPP
 #include <algorithm>
-#include <net/socket.hpp>
-#include <net/stream_buffers.hpp>
+#include "net/socket.hpp"
+#include "net/stream_buffers.hpp"
 namespace exsim::net {
 // Caller registers fd() for write readiness during connect and while output
 // is pending, and read readiness when connected. Storage survives reconnects.

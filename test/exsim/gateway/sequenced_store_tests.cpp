@@ -1,5 +1,7 @@
+// SequencedStore: appended messages read back by sequence number for replay.
+
 #include "gateway/sequenced_store.hpp"
-#include "../../framework/test.hpp"
+#include "test/framework/test.hpp"
 
 #include <string>
 #include <string_view>
@@ -11,7 +13,7 @@ std::span<const char> bytes(std::string_view s) { return {s.data(), s.size()}; }
 std::string_view str(std::span<const char> s) { return {s.data(), s.size()}; }
 }  // namespace
 
-TEST_CASE(gateway_sequenced_store, append_and_get) {
+TEST_CASE(append_and_get) {
     SequencedStore st(4, 64);
     CHECK_EQ(st.next_seq(), 1u);
     CHECK(st.append(bytes("hello"), 7));

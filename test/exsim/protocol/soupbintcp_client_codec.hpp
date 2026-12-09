@@ -3,7 +3,7 @@
 // SoupBinTCP pieces only tests use: the client heartbeat and logout aliases, the
 // typed control packet decoder and the login reply decoders. The exchange reads
 // inbound frames through FrameReader.
-#include <protocol/soupbintcp.hpp>
+#include "protocol/soupbintcp.hpp"
 namespace exsim::protocol::soupbintcp {
 using ClientHeartbeat = ControlPacket<'R'>;
 using LogoutRequest = ControlPacket<'O'>;
