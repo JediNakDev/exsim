@@ -1,4 +1,3 @@
-#include <common/clocks.hpp>
 #include <net/tcp_server.hpp>
 namespace exsim::net {
 TcpServer::TcpServer(const TcpServerConfig& config, Poller& poller, std::uint8_t tag)
@@ -32,7 +31,6 @@ void TcpServer::close() noexcept {
         poller_.remove(listener_.fd());
         listener_.close();
     }
-    accept_paused_until_ns_ = 0;
     for (std::uint32_t index = 0; index < slots_.size(); ++index) {
         if (slots_[index].state != SlotState::Free) release_slot(index);
         slots_[index].queued_for_flush = false;
@@ -43,10 +41,6 @@ void TcpServer::close() noexcept {
 TcpServer::AcceptOutcome TcpServer::accept_one(ConnectionId& id, Ipv4Endpoint& peer) noexcept {
     Socket accepted;
     int error = accept_connection(listener_.fd(), accepted, peer);
-    if (is_out_of_descriptors(error)) {
-        poller_.remove(listener_.fd());
-        accept_paused_until_ns_ = common::monotonic_ns() + kAcceptPauseNs;
-    }
     if (error) return is_would_block(error) ? AcceptOutcome::NothingPending : AcceptOutcome::Failed;
     if (!free_slot_count_) {
         return AcceptOutcome::Rejected;
@@ -65,20 +59,10 @@ TcpServer::AcceptOutcome TcpServer::accept_one(ConnectionId& id, Ipv4Endpoint& p
     id = {index, slot.generation};
     return AcceptOutcome::Accepted;
 }
-void TcpServer::on_timer(std::uint64_t now_ns) noexcept {
-    if (accept_paused_until_ns_ != 0 && now_ns >= accept_paused_until_ns_) {
-        const ErrorCode error =
-            poller_.add(listener_.fd(), make_poll_token(token_tag_, kListenerSlotIndex), PollInterest::Read);
-        accept_paused_until_ns_ = error ? now_ns + kAcceptPauseNs : 0;
-    }
-    for (std::uint32_t index = 0; closing_count_ != 0 && index < slots_.size(); ++index)
-        if (slots_[index].state == SlotState::Closing && now_ns >= slots_[index].close_deadline_ns) release_slot(index);
-}
 void TcpServer::release_slot(std::uint32_t index) noexcept {
     Slot& slot = slots_[index];
     poller_.remove(slot.connection.fd());
     slot.connection.close();
-    if (slot.state == SlotState::Closing) --closing_count_;
     slot.state = SlotState::Free;
     slot.write_interest = false;
     // Keep queued_for_flush until its existing queue entry is popped. A new
@@ -99,8 +83,6 @@ bool TcpServer::close_after_flush(ConnectionId id) noexcept {
     Slot* slot = open_slot(id);
     if (!slot) return false;
     slot->state = SlotState::Closing;
-    slot->close_deadline_ns = common::monotonic_ns() + kCloseFlushTimeoutNs;
-    ++closing_count_;
     queue_for_flush(id.slot);
     return true;
 }

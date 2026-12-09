@@ -17,8 +17,8 @@ struct JournalSetup {
     EngineConfig engine;
     std::vector<InstrumentConfig> instruments;
 };
-// Sequence, size, command, output digest, checksum: 32 bytes around a payload of at most 104.
-inline constexpr std::size_t kMaxRecordBytes = 136;
+// Sequence, size, command, output digest: 24 bytes around a payload of at most 104.
+inline constexpr std::size_t kMaxRecordBytes = 128;
 class JournalWriter {
 public:
     JournalWriter(const std::string& path, const JournalSetup& setup);
@@ -44,9 +44,9 @@ struct JournalRecord {
     std::uint64_t output = 0;  // output_digest of the events the command produced
 };
 // Reads a journal one record at a time, so memory does not grow with its length. The
-// constructor checks the header and the footer; next() checks each record's length,
-// sequence number, checksum and canonical encoding, then the footer's record count.
-// Both throw std::runtime_error naming the first problem and where it is.
+// constructor reads the header and the footer; next() checks each record's sequence
+// number, then the footer's record count. Both throw std::runtime_error naming the
+// first problem and where it is.
 class JournalReader {
 public:
     explicit JournalReader(const std::string& path);

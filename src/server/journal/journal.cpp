@@ -5,12 +5,10 @@
 #include <fcntl.h>
 #include <cstdio>
 #include <cstring>
-#include <limits>
 #include <unistd.h>
 #include <system_error>
 #include <stdexcept>
 #include <sys/file.h>
-#include <sys/stat.h>
 namespace exsim::server::journal {
 namespace {
 constexpr std::uint64_t kHeaderMagic = 0x455853494d4a4e4cull;  // "EXSIMJNL"
@@ -96,8 +94,6 @@ std::optional<Command> decode_command(std::span<const unsigned char, 264> bytes)
 }
 }  // namespace
 JournalWriter::JournalWriter(const std::string& path, const JournalSetup& setup) {
-    (void)required_event_capacity(setup.engine);
-    if (setup.instruments.size() > setup.engine.max_instruments) throw std::invalid_argument("instrument count");
     std::vector<unsigned char> header;
     add(header, kHeaderMagic);
     add(header, kSchema);
@@ -106,7 +102,6 @@ JournalWriter::JournalWriter(const std::string& path, const JournalSetup& setup)
     add(header, setup.engine.max_level_qty);
     add(header, setup.instruments.size());
     for (const auto& i : setup.instruments) {
-        if (!valid_instrument_config(i)) throw std::invalid_argument("instrument config");
         for (char c : i.symbol.chars) header.push_back(static_cast<unsigned char>(c));
         add(header, static_cast<std::uint64_t>(i.tick_size));
         add(header, i.lot_size);
@@ -120,27 +115,18 @@ JournalWriter::JournalWriter(const std::string& path, const JournalSetup& setup)
         add(header, i.cme_maturity_date);
         add(header, i.cme_contract_size);
     }
-    add(header, hash_bytes(header));
-    // Nonblocking open avoids waiting for a FIFO reader. O_NOFOLLOW refuses a symlink as the
-    // file itself. Validate the descriptor and take an exclusive lock before truncating, so special
-    // files are never used and a second writer cannot erase a live journal.
-    fd_ = ::open(path.c_str(), O_WRONLY | O_CREAT | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW, 0600);
+    fd_ = ::open(path.c_str(), O_WRONLY | O_CREAT | O_CLOEXEC, 0600);
     if (fd_ < 0) throw std::system_error(errno, std::generic_category(), "journal open");
-    try {
-        struct stat info {};
-        if (::fstat(fd_, &info) != 0) throw std::system_error(errno, std::generic_category(), "journal stat");
-        if (!S_ISREG(info.st_mode)) throw std::invalid_argument("journal destination must be a regular file");
-        if (::flock(fd_, LOCK_EX | LOCK_NB) != 0)
-            throw std::system_error(errno, std::generic_category(), "journal is in use by another writer");
-        if (::ftruncate(fd_, 0) != 0 || ::lseek(fd_, 0, SEEK_SET) < 0)
-            throw std::system_error(errno, std::generic_category(), "journal truncate");
-        if (!write_all(fd_, header.data(), header.size()))
-            throw std::system_error(errno, std::generic_category(), "journal header");
-    } catch (...) {
+    auto fail = [this](const char* what) {
+        const int error = errno;
         ::close(fd_);
         fd_ = -1;
-        throw;
-    }
+        throw std::system_error(error, std::generic_category(), what);
+    };
+    // Lock before truncating, so a second exchange given the same path cannot erase a live journal.
+    if (::flock(fd_, LOCK_EX | LOCK_NB) != 0) fail("journal is in use by another writer");
+    if (::ftruncate(fd_, 0) != 0) fail("journal truncate");
+    if (!write_all(fd_, header.data(), header.size())) fail("journal header");
 }
 JournalWriter::~JournalWriter() {
     if (fd_ >= 0) ::close(fd_);
@@ -149,19 +135,14 @@ JournalWriter::~JournalWriter() {
 bool JournalWriter::flush() noexcept {
     if (failed_) return false;
     if (footer_) return true;
-    if (!write_all(fd_, buffer_.data(), used_)) {
+    unsigned char footer[16]{};
+    store64(footer, kFooterMagic);
+    store64(footer + 8, sequence_);
+    if (!write_all(fd_, buffer_.data(), used_) || !write_all(fd_, footer, sizeof footer)) {
         failed_ = true;
         return false;
     }
     used_ = 0;
-    unsigned char footer[24]{};
-    store64(footer, kFooterMagic);
-    store64(footer + 8, sequence_);
-    store64(footer + 16, hash_bytes({footer, 16}));
-    if (!write_all(fd_, footer, 24)) {
-        failed_ = true;
-        return false;
-    }
     footer_ = true;
     return true;
 }
@@ -169,7 +150,7 @@ bool JournalWriter::append(const Command& c, std::uint64_t output) noexcept {
     if (failed_) return false;
     if (used_ + kMaxRecordBytes > buffer_.size() && !flush()) return false;
     if (footer_) {
-        if (::lseek(fd_, -24, SEEK_CUR) < 0) {
+        if (::lseek(fd_, -16, SEEK_CUR) < 0) {
             failed_ = true;
             return false;
         }
@@ -185,97 +166,66 @@ bool JournalWriter::append(const Command& c, std::uint64_t output) noexcept {
     });
     store64(p + 8, size);
     store64(p + 16 + size, output);
-    store64(p + 24 + size, hash_bytes({p, 24 + size}));
-    used_ += size + 32;
+    used_ += size + 24;
     ++sequence_;
     return true;
 }
-JournalReader::JournalReader(const std::string& path) {
-    // A nonblocking open, so a FIFO cannot wait for a writer, and only a regular file, checked
-    // on the descriptor itself.
-    const int fd = ::open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-    if (fd < 0) throw std::runtime_error(std::string("cannot open: ") + std::strerror(errno));
-    file_.reset(::fdopen(fd, "rb"));
-    if (!file_) {
-        ::close(fd);
-        throw std::runtime_error("cannot open");
-    }
-    struct stat info {};
-    if (::fstat(fd, &info) != 0 || !S_ISREG(info.st_mode)) throw std::runtime_error("cannot open: not a regular file");
-    const auto size = static_cast<std::uint64_t>(info.st_size);
+JournalReader::JournalReader(const std::string& path) : file_(std::fopen(path.c_str(), "rb")) {
+    if (!file_) throw std::runtime_error(std::string("cannot open: ") + std::strerror(errno));
+    // A killed exchange leaves a journal cut anywhere, so every short read is a truncation.
     auto read = [this](unsigned char* out, std::size_t n) {
-        if (std::fread(out, 1, n, file_.get()) != n) throw std::runtime_error("cannot read");
+        if (std::fread(out, 1, n, file_.get()) != n) throw std::runtime_error("truncated");
     };
-    auto seek = [this](std::uint64_t offset) {
-        if (::fseeko(file_.get(), static_cast<off_t>(offset), SEEK_SET) != 0) throw std::runtime_error("cannot read");
-    };
-    // Header: magic, schema, three engine limits, instrument count, instruments, checksum.
-    if (size < 56) throw std::runtime_error("truncated header");
-    std::vector<unsigned char> header(48);
-    read(header.data(), 48);
-    if (load64(header.data()) != kHeaderMagic) throw std::runtime_error("not a journal");
-    if (load64(header.data() + 8) != kSchema)
-        throw std::runtime_error("schema " + std::to_string(load64(header.data() + 8)) + ", this build reads " +
+    // Header: magic, schema, three engine limits, instrument count, instruments.
+    unsigned char header[48];
+    read(header, sizeof header);
+    if (load64(header) != kHeaderMagic) throw std::runtime_error("not a journal");
+    if (load64(header + 8) != kSchema)
+        throw std::runtime_error("schema " + std::to_string(load64(header + 8)) + ", this build reads " +
                                  std::to_string(kSchema));
-    const auto count = load64(header.data() + 40);
-    if (count > (size - 56) / kInstrumentBytes) throw std::runtime_error("truncated header");
-    if (count > std::numeric_limits<InstrumentId>::max()) throw std::runtime_error("instrument count");
-    const std::uint64_t instruments_end = 48 + count * kInstrumentBytes;
-    header.resize(instruments_end + 8);
-    read(header.data() + 48, header.size() - 48);
-    if (load64(header.data() + instruments_end) != hash_bytes({header.data(), instruments_end}))
-        throw std::runtime_error("header checksum");
-    setup_.engine.max_instruments = load64(header.data() + 16);
-    setup_.engine.max_orders = load64(header.data() + 24);
-    setup_.engine.max_level_qty = load64(header.data() + 32);
-    (void)required_event_capacity(setup_.engine);
-    if (count > setup_.engine.max_instruments) throw std::runtime_error("instrument count");
-    const unsigned char* p = header.data() + 48;
-    auto word = [&p] {
-        const auto v = load64(p);
-        p += 8;
-        return v;
-    };
-    auto text = [&p](auto& chars) {
-        for (auto& c : chars) c = static_cast<char>(*p++);
-    };
+    setup_.engine.max_instruments = load64(header + 16);
+    setup_.engine.max_orders = load64(header + 24);
+    setup_.engine.max_level_qty = load64(header + 32);
+    const auto count = load64(header + 40);
     for (std::uint64_t n = 0; n < count; ++n) {
+        unsigned char bytes[kInstrumentBytes];
+        read(bytes, sizeof bytes);
+        const unsigned char* p = bytes;
+        auto word = [&p] {
+            const auto v = load64(p);
+            p += 8;
+            return v;
+        };
+        auto text = [&p](auto& chars) {
+            for (auto& c : chars) c = static_cast<char>(*p++);
+        };
         InstrumentConfig i;
         text(i.symbol.chars);
         i.tick_size = std::bit_cast<Price>(word());
-        const auto lot = word(), qty = word();
+        i.lot_size = static_cast<Quantity>(word());
+        i.max_order_qty = static_cast<Quantity>(word());
         i.min_price = std::bit_cast<Price>(word());
         i.max_price = std::bit_cast<Price>(word());
         i.reference_price = std::bit_cast<Price>(word());
-        const auto phase = word();
-        const auto security_id = word();
+        i.initial_phase = static_cast<Phase>(word());
+        i.cme_security_id = std::bit_cast<std::int32_t>(static_cast<std::uint32_t>(word()));
         text(i.cme_symbol);
-        const auto maturity = word(), contract_size = word();
-        // The writer zero-extends these 32-bit fields; a wider word is damage, not data.
-        if (std::max({lot, qty, security_id, maturity, contract_size}) > UINT32_MAX)
-            throw std::runtime_error("instrument field width");
-        if (phase > static_cast<unsigned>(Phase::PreClose)) throw std::runtime_error("instrument phase");
-        i.lot_size = static_cast<Quantity>(lot);
-        i.max_order_qty = static_cast<Quantity>(qty);
-        i.initial_phase = static_cast<Phase>(phase);
-        i.cme_security_id = std::bit_cast<std::int32_t>(static_cast<std::uint32_t>(security_id));
-        i.cme_maturity_date = static_cast<std::uint32_t>(maturity);
-        i.cme_contract_size = static_cast<std::uint32_t>(contract_size);
-        // Duplicate symbols are left to the engine: add_instrument refuses them by hash lookup.
-        if (!valid_instrument_config(i)) throw std::runtime_error("instrument config");
+        i.cme_maturity_date = static_cast<std::uint32_t>(word());
+        i.cme_contract_size = static_cast<std::uint32_t>(word());
         setup_.instruments.push_back(i);
     }
-    offset_ = instruments_end + 8;
+    offset_ = sizeof header + count * kInstrumentBytes;
     // Footer: the checkpoint the last flush wrote. Without it the file was cut short.
-    if (size - offset_ < 24) throw std::runtime_error("truncated: no footer");
-    tail_ = size - 24;
-    unsigned char footer[24];
-    seek(tail_);
-    read(footer, 24);
-    if (load64(footer) != kFooterMagic || load64(footer + 16) != hash_bytes({footer, 16}))
-        throw std::runtime_error("truncated or damaged: no valid footer at byte " + std::to_string(tail_));
+    if (::fseeko(file_.get(), 0, SEEK_END) != 0) throw std::runtime_error("cannot read");
+    const auto size = static_cast<std::uint64_t>(::ftello(file_.get()));
+    if (size < offset_ + 16) throw std::runtime_error("truncated: no footer");
+    tail_ = size - 16;
+    unsigned char footer[16];
+    if (::fseeko(file_.get(), static_cast<off_t>(tail_), SEEK_SET) != 0) throw std::runtime_error("cannot read");
+    read(footer, sizeof footer);
+    if (load64(footer) != kFooterMagic) throw std::runtime_error("truncated: no footer");
     count_ = load64(footer + 8);
-    seek(offset_);
+    if (::fseeko(file_.get(), static_cast<off_t>(offset_), SEEK_SET) != 0) throw std::runtime_error("cannot read");
 }
 std::optional<JournalRecord> JournalReader::next() {
     if (offset_ >= tail_) {
@@ -288,23 +238,18 @@ std::optional<JournalRecord> JournalReader::next() {
         return std::runtime_error(what + " in record " + std::to_string(sequence_) + " at byte " +
                                   std::to_string(offset_));
     };
+    // Sequence, length, command, output digest.
     std::array<unsigned char, kMaxRecordBytes> record{};
-    if (tail_ - offset_ < 32) throw fail("truncated record");
-    if (std::fread(record.data(), 1, 16, file_.get()) != 16) throw fail("cannot read");
+    if (std::fread(record.data(), 1, 16, file_.get()) != 16) throw fail("truncated record");
     const auto length = load64(record.data() + 8);
-    if (length < 32 || length > 104 || length % 8 != 0 || length > tail_ - offset_ - 32)
-        throw fail("bad length " + std::to_string(length));
-    if (std::fread(record.data() + 16, 1, length + 16, file_.get()) != length + 16) throw fail("cannot read");
+    if (length > kMaxRecordBytes - 24) throw fail("bad length " + std::to_string(length));
+    if (std::fread(record.data() + 16, 1, length + 8, file_.get()) != length + 8) throw fail("truncated record");
     if (load64(record.data()) != sequence_) throw fail("sequence number " + std::to_string(load64(record.data())));
-    if (load64(record.data() + 24 + length) != hash_bytes({record.data(), 24 + length})) throw fail("bad checksum");
     std::array<unsigned char, 264> payload{};
     std::copy_n(record.data() + 16, length, payload.begin());
     const auto command = decode_command(payload);
     if (!command) throw fail("unknown command type");
-    std::size_t fields = 0;
-    visit_fields(*command, [&fields](const Field&) { ++fields; });
-    if (length != 8 + 8 * fields || encode(*command) != payload) throw fail("noncanonical command");
-    offset_ += length + 32;
+    offset_ += length + 24;
     ++sequence_;
     return JournalRecord{*command, load64(record.data() + 16 + length)};
 }

@@ -261,13 +261,13 @@ TEST_CASE(server_core_journal, header_preserves_full_instrument_identity_and_rec
     journal::JournalWriter writer(file.path, {config.engine.engine, config.instruments});
     const auto header_size = file_size(file.path);
     REQUIRE(writer.flush());
-    CHECK_EQ(file_size(file.path), header_size + 24);
+    CHECK_EQ(file_size(file.path), header_size + 16);
     const auto before = file_size(file.path);
     REQUIRE(writer.append(Command{SetPhase{123, 1, Phase::Halted}}, 0x0123456789abcdefull));
     // Append remains buffered; a successful flush makes it readable by another fd.
     CHECK_EQ(file_size(file.path), before);
     REQUIRE(writer.flush());
-    CHECK_EQ(file_size(file.path), before + 64);
+    CHECK_EQ(file_size(file.path), before + 56);
     const JournalContents read = read_journal(file.path);
     CHECK_EQ(read.setup.engine.max_level_qty, std::uint64_t{12345});
     const auto& actual = read.setup.instruments.front();
@@ -289,7 +289,7 @@ TEST_CASE(server_core_journal, header_preserves_full_instrument_identity_and_rec
     CHECK_EQ(read.records[0].output, 0x0123456789abcdefull);
     REQUIRE(writer.append(limit_order(1, 9, 1, Side::BUY, 1'000'000, 10), 7));
     REQUIRE(writer.flush());
-    CHECK_EQ(file_size(file.path), before + 64 + journal::kMaxRecordBytes);
+    CHECK_EQ(file_size(file.path), before + 56 + journal::kMaxRecordBytes);
     const JournalContents updated = read_journal(file.path);
     REQUIRE_EQ(updated.records.size(), 2u);
     CHECK(updated.records[1].command.type == CommandType::NewOrder);
@@ -307,8 +307,8 @@ TEST_CASE(server_core_journal, variable_records_roundtrip_all_command_types) {
                                 Command{CancelOrder{8, 9, 10, 11, 12}},
                                 Command{ReplaceOrder{13, 14, 15, 16, -17, 18, true}},
                                 Command{MassCancel{19, 20, 21, 22, true}}, Command{SetPhase{23, 24, Phase::PreClose}}};
-    const std::size_t sizes[] = {136, 80, 96, 80, 64};
-    auto expected = header + 24;
+    const std::size_t sizes[] = {128, 72, 88, 72, 56};
+    auto expected = header + 16;
     for (std::size_t index = 0; index < std::size(commands); ++index) {
         REQUIRE(writer.append(commands[index], index));
         REQUIRE(writer.flush());

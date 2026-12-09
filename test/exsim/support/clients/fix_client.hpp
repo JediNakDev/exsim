@@ -172,8 +172,8 @@ private:
         const std::string_view target = reader.required_text(56, kMaxCompIdLength);
         reader.required_timestamp(52);
         reader.required_uint(108);
-        if (frame.message_type != "A" || !reader.ok() || frame.sequence == 0 || frame.sequence > kMaxMsgSeqNum ||
-            sender != day_state_.peer_comp_id() || target != day_state_.own_comp_id()) {
+        if (frame.message_type != "A" || !reader.ok() || frame.sequence == 0 || sender != day_state_.peer_comp_id() ||
+            target != day_state_.own_comp_id()) {
             this->request_disconnect();
             return;
         }

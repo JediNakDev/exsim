@@ -8,16 +8,12 @@
 // day-lifetime counters and store live in FixSessionDayState.
 //
 // Inbound rules:
-//   * Garbled input (bad prefix, BodyLength, CheckSum, missing MsgType, or
-//     MsgType not the third field) is discarded without touching sequence
-//     numbers; the stream resynchronises at the next "8=FIX.4.4<SOH>9=".
-//   * MsgSeqNum 0 or above kMaxMsgSeqNum: Logout and disconnect (the expected
-//     sequence never wraps).
+//   * Garbled input (bad prefix, BodyLength or CheckSum, or no MsgType) is a
+//     client bug and ends the session. FIX 4.4 would skip it and resynchronise.
+//   * MsgSeqNum missing or 0: Logout and disconnect.
 //   * MsgSeqNum below expected without PossDupFlag: Logout and disconnect.
 //     With PossDupFlag: ignored, including a GapFill (FIX 4.4), so a held
 //     application message is never discarded by a duplicate.
-//   * PossDupFlag=Y in order: OrigSendingTime(122) is required (Reject 373=1)
-//     and must not be later than SendingTime (Reject 373=10, then Logout).
 //   * MsgSeqNum above expected: one ResendRequest(expected, 0) is sent and the
 //     message is held (or discarded when the queue is full, the open-ended
 //     resend covers it). Held messages run only when their turn comes, so an
@@ -26,8 +22,7 @@
 //     and only consumes its MsgSeqNum later.
 //   * SequenceReset in reset mode (123=N or absent) ignores MsgSeqNum:
 //     decreasing NewSeqNo gets Reject(3) 373=5, increasing NewSeqNo advances
-//     expected. A GapFillFlag(123) other than Y or N gets Reject(3) 373=5 and
-//     leaves the sequence untouched.
+//     expected.
 //   * Parseable semantic errors consume their in-order MsgSeqNum and get
 //     Reject(3) with 371/372/373.
 //
@@ -60,7 +55,6 @@ enum class FixConnectionPhase : std::uint8_t {
 };
 
 struct FixSessionCounters {
-    std::uint64_t garbled_frames = 0;
     std::uint64_t session_rejects_sent = 0;
     std::uint64_t session_rejects_received = 0;
     std::uint64_t duplicates_suppressed = 0;
@@ -245,27 +239,12 @@ protected:
         std::size_t position = 0;
         while (position < bytes.size() && !wants_disconnect() && phase_ != FixConnectionPhase::Idle) {
             const std::span<const char> rest = bytes.subspan(position);
-            const std::size_t frame_start = find_frame_start(rest, 0);
-            if (frame_start != 0) {
-                ++counters_.garbled_frames;
-                position += frame_start;
-                continue;
-            }
             std::size_t frame_length = 0;
             const Status framing = fix44::frame_size(rest, frame_length, settings_.max_inbound_message_bytes);
-            if (framing == Status::incomplete) {
-                const std::size_t embedded = find_embedded_frame_start(rest);
-                if (embedded == 0) {
-                    break;
-                }
-                ++counters_.garbled_frames;
-                position += embedded;
-                continue;
-            }
+            if (framing == Status::incomplete) break;
             if (framing != Status::ok || !handle_well_framed(rest.first(frame_length))) {
-                ++counters_.garbled_frames;
-                position += find_frame_start(rest, 1);
-                continue;
+                request_disconnect();
+                break;
             }
             position += frame_length;
         }
@@ -395,7 +374,7 @@ protected:
 
 private:
     // Returns false when the frame is garbled (bad CheckSum or BodyLength, or
-    // no MsgType); such frames never touch sequence numbers.
+    // no MsgType).
     bool handle_well_framed(std::span<const char> bytes) noexcept {
         FixInboundFrame frame;
         if (!classify(bytes, frame)) {
@@ -410,17 +389,13 @@ private:
             send_logout_and_disconnect("MsgSeqNum(34) missing or invalid");
             return true;
         }
-        if (frame.sequence > kMaxMsgSeqNum) {
-            send_logout_and_disconnect("MsgSeqNum(34) out of range");
-            return true;
-        }
         handle_sequenced(frame);
         return true;
     }
 
     bool classify(std::span<const char> bytes, FixInboundFrame& frame) noexcept {
         const Status status = parser_.parse(bytes);
-        if (status == Status::checksum || status == Status::invalid_length || !msg_type_is_third_field(bytes)) {
+        if (status == Status::checksum || status == Status::invalid_length) {
             return false;
         }
         frame.bytes = bytes;
@@ -438,27 +413,9 @@ private:
     }
 
     void handle_sequenced(const FixInboundFrame& frame) noexcept {
-        if (header_field(frame, 49) != day_->peer_comp_id() || header_field(frame, 56) != day_->own_comp_id()) {
-            const bool sender_wrong = header_field(frame, 49) != day_->peer_comp_id();
-            if (frame.sequence == day_->expected_inbound_seq()) {
-                day_->set_expected_inbound_seq(frame.sequence + 1);
-            }
-            send_session_reject(frame.sequence, sender_wrong ? 49u : 56u, frame.message_type,
-                                SessionRejectReason::CompIdProblem, "CompID problem");
-            send_logout_and_disconnect("CompID problem");
+        if (frame.message_type == "4" && frame.parse_status == Status::ok && frame.parser->get(123) != "Y") {
+            handle_sequence_reset(frame);
             return;
-        }
-        if (frame.message_type == "4" && frame.parse_status == Status::ok) {
-            const std::string_view gap_fill_flag = frame.parser->get(123);
-            if (frame.parser->has(123) && gap_fill_flag != "Y" && gap_fill_flag != "N") {
-                send_session_reject(frame.sequence, 123, frame.message_type, SessionRejectReason::ValueIsIncorrect,
-                                    "GapFillFlag(123) must be Y or N");
-                return;
-            }
-            if (gap_fill_flag != "Y") {
-                handle_sequence_reset(frame);
-                return;
-            }
         }
         const std::uint64_t expected = day_->expected_inbound_seq();
         if (frame.sequence < expected) {
@@ -519,13 +476,12 @@ private:
     }
 
     // ResendRequest, TestRequest and Heartbeat are answered on arrival even
-    // when early, so both sides can recover at the same time. One that fails
-    // the SendingTime checks is held unanswered; process_in_order rejects it.
+    // when early, so both sides can recover at the same time. One without a
+    // valid SendingTime is held unanswered; process_in_order rejects it.
     bool service_early(const FixInboundFrame& frame) noexcept {
         FixFieldReader reader(*frame.parser);
-        const std::uint64_t sending_time = reader.required_timestamp(52);
-        const bool original_after_sending = frame.possible_duplicate && reader.required_timestamp(122) > sending_time;
-        if (!reader.ok() || original_after_sending) {
+        (void)reader.required_timestamp(52);
+        if (!reader.ok()) {
             return false;
         }
         if (frame.message_type == "2") {
@@ -574,7 +530,7 @@ private:
         }
         FixFieldReader reader(*frame.parser);
         if (frame.message_type != "4") day_->set_expected_inbound_seq(frame.sequence + 1);
-        if (!validate_header_timestamps(frame, reader)) return;
+        if (!validate_sending_time(frame, reader)) return;
         if (frame.message_type == "4") {
             const std::uint64_t new_sequence = reader.required_uint(36);
             if (!reader.ok()) {
@@ -645,29 +601,10 @@ private:
         }
     }
 
-    bool validate_header_timestamps(const FixInboundFrame& frame, FixFieldReader& reader) noexcept {
-        const std::uint64_t sending_time = reader.required_timestamp(52);
+    bool validate_sending_time(const FixInboundFrame& frame, FixFieldReader& reader) noexcept {
+        (void)reader.required_timestamp(52);
         if (!reader.ok()) {
             send_session_reject(frame, reader.problem());
-            return false;
-        }
-        return !frame.possible_duplicate || validate_original_sending_time(frame, reader, sending_time);
-    }
-
-    // PossDupFlag=Y: OrigSendingTime(122) must be present (else Reject 373=1,
-    // the message is ignored) and not later than SendingTime (else Reject
-    // 373=10 and Logout). Returns true when the message may be processed.
-    bool validate_original_sending_time(const FixInboundFrame& frame, FixFieldReader& reader,
-                                        std::uint64_t sending_time) noexcept {
-        const std::uint64_t original_sending_time = reader.required_timestamp(122);
-        if (!reader.ok()) {
-            send_session_reject(frame, reader.problem());
-            return false;
-        }
-        if (original_sending_time > sending_time) {
-            send_session_reject(frame.sequence, 52, frame.message_type, SessionRejectReason::SendingTimeAccuracyProblem,
-                                "OrigSendingTime(122) later than SendingTime(52)");
-            send_logout_and_disconnect("SendingTime accuracy problem");
             return false;
         }
         return true;
@@ -676,7 +613,7 @@ private:
     // SequenceReset-Reset (123=N): MsgSeqNum is ignored.
     void handle_sequence_reset(const FixInboundFrame& frame) noexcept {
         FixFieldReader reader(*frame.parser);
-        if (!validate_header_timestamps(frame, reader)) return;
+        if (!validate_sending_time(frame, reader)) return;
         const std::uint64_t new_sequence = reader.required_uint(36);
         const std::uint64_t expected = day_->expected_inbound_seq();
         if (!reader.ok()) {

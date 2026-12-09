@@ -52,7 +52,7 @@ echo 'phase AAPL continuous' | nc -U config/examples/exsim.sock
 echo 'fault user ALICE reject 1' | nc -U config/examples/exsim.sock
 ```
 
-A command is one line of at most 4096 bytes, ended by a newline or by closing the write side, and must arrive within 5 s of connecting. It runs on the exchange's event loop; an invalid command leaves the exchange running.
+A command is one line, ended by a newline or by closing the write side. It runs on the exchange's event loop; an invalid command leaves the exchange running.
 
 Read the reply to end of input: the exchange closes the connection after it, and its last line is `OK` or `ERR <message>`. Earlier lines can start with anything, including a symbol named `ERR`. A reply the client does not read within 1 s is cut off without that last line, so a stalled reader holds up trading for at most 1 s.
 
@@ -92,9 +92,7 @@ A journal holds the commands the exchange applied, each with the timestamp the e
 ./build/release/journal_replay config/examples/exchange.journal
 ```
 
-A clean run prints `replayed N commands and M events: every output matches the journal` and exits 0. That covers the records before the checkpoint at the end of the file, which every successful flush writes, including the one at shutdown. A write failure stops journaling, so later commands are not in the file, and it can leave the file without a valid checkpoint, which replay reports as truncated. Replay a journal its exchange is no longer writing: a flush during the read can be reported as damage, or leave the records after the checkpoint replay saw unchecked. Replay checks the header and the checkpoint first, then each record as it is read, so memory does not grow with the journal and the first record that diverges is reported before any later damage. Checksums catch damage, not tampering: replay trusts the header as the exchange trusts its config, and builds the same engine, so it needs the memory that exchange had. Otherwise it prints the first command whose output differs, with its sequence number and the replayed events, and exits 1; replaying an old journal with a new build shows where matching changed, as long as the build reads that journal's schema. A build reads only its own schema; schema 2 journals, written before output digests, cannot be replayed. A damaged or truncated journal is reported, with the record and byte offset when the problem is in a record, also with exit 1. The exchange itself never reads a journal: every start is empty.
-
-The legacy Exsim `fixp_sbe` protocol and `admin_port` are rejected; CME iLink 3 has its own FIXP/SBE gateway, and runtime commands use `admin_socket`.
+A clean run prints `replayed N commands and M events: every output matches the journal` and exits 0. Otherwise it prints the first command whose output differs, with its sequence number and the replayed events, and exits 1; replaying an old journal with a new build shows where matching changed, as long as the build reads that journal's schema. A build reads only its own schema. Replay reads the header and the checkpoint at the end of the file first, then one record at a time, so memory does not grow with the journal. Every successful flush writes the checkpoint, including the one at shutdown. A write failure stops journaling and can leave the file without a checkpoint, which replay reports as truncated, with exit 1. There are no checksums: replay trusts the file as the exchange trusts its config, and builds the same engine, so it needs the memory that exchange had. Replay a journal its exchange is no longer writing. The exchange itself never reads a journal: every start is empty.
 
 `ilink_account` is no longer a `[user <name>]` key and nothing replaces it; the simulator never used the value. A config that still has it fails to load with `<line>: unknown key 'ilink_account'`. Remove the line.
 

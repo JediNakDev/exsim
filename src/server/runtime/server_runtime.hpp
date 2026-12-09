@@ -130,7 +130,7 @@ public:
         if (const std::uint64_t now = common::monotonic_ns(); now >= next_timer_pass_ns_) {
             next_timer_pass_ns_ = now + std::uint64_t(options_.idle_poll_timeout_ms) * 1'000'000;
             core_.timer(clock_.day_ns());
-            (endpoint<Gateways>().run_timers(now), ...);
+            (endpoint<Gateways>().run_timers(), ...);
         }
         if (core_.has_disconnect_requests()) close_requested_sessions();
         if (!core_.shutdown_requested() &&
@@ -149,7 +149,7 @@ public:
     // After start(): registers one owner fd (the admin socket or its client) with
     // the poller, so a readable fd wakes an idle wait and poll_once calls
     // on_readable(context) when it is readable or hung up. The callback runs on
-    // the server thread and may call request_shutdown or unwatch_readable_fd.
+    // the server thread and may call request_shutdown.
     // Replaces a previously watched fd. Returns 0 or an errno value.
     [[nodiscard]] net::ErrorCode watch_readable_fd(int fd, ReadableFdCallback on_readable, void* context) noexcept {
         unwatch_readable_fd();

@@ -368,8 +368,8 @@ TEST_CASE(net_server, graceful_close_with_unread_input_delivers_queued_output) {
 }
 // A client that stops reading keeps a closing connection's output queued. Its
 // half-close must not wake the loop (a closing slot only waits to write), and
-// the timer pass frees the slot at its flush deadline.
-TEST_CASE(net_server, closing_slot_of_a_stalled_peer_stays_quiet_and_expires) {
+// its full close frees the slot.
+TEST_CASE(net_server, closing_slot_of_a_stalled_peer_stays_quiet_until_it_closes) {
     Poller poller;
     REQUIRE_EQ(poller.open(), 0);
     TcpServerConfig config;
@@ -385,9 +385,7 @@ TEST_CASE(net_server, closing_slot_of_a_stalled_peer_stays_quiet_and_expires) {
     const auto id = handler.ids[0];
     std::vector<char> output(config.send_buffer_capacity, 'x');
     REQUIRE(queue(server, id, output));
-    const std::uint64_t before_close = monotonic_ns();
     REQUIRE(server.close_after_flush(id));
-    const std::uint64_t after_close = monotonic_ns();
     server.flush_pending(handler);
     REQUIRE(server.connection(id) != nullptr);  // still flushing
     // Writes continue until the client's receive window is full.
@@ -408,11 +406,9 @@ TEST_CASE(net_server, closing_slot_of_a_stalled_peer_stays_quiet_and_expires) {
         server.flush_pending(handler);
     }
     CHECK_EQ(other_events, 0);
-    // close_after_flush set the deadline between these two readings.
-    server.on_timer(before_close + TcpServer::kCloseFlushTimeoutNs - 1);
     CHECK_EQ(server.connection_count(), 1U);
-    server.on_timer(after_close + TcpServer::kCloseFlushTimeoutNs);
-    CHECK_EQ(server.connection_count(), 0U);
+    client.close();
+    until([&] { return server.connection_count() == 0; }, [&] { pump(poller, server, handler); });
     CHECK_EQ(handler.closed, 0U);  // an application close is not reported
 }
 TEST_CASE(net_tcp, broken_pipe_is_sigpipe_safe) {

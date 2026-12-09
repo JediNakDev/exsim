@@ -117,13 +117,6 @@ def fix_wait(sock, field):
     raise AssertionError(f"no FIX message with {field!r}")
 
 
-def fnv1a(data):
-    digest = 0xCBF29CE484222325
-    for byte in data:
-        digest = (digest ^ byte) * 0x100000001B3 % 2**64
-    return digest
-
-
 def replay(journal):
     return subprocess.run([str(BUILD / "journal_replay"), str(journal)], capture_output=True, text=True, timeout=10)
 
@@ -340,18 +333,18 @@ class ExsimExchangedTests(unittest.TestCase):
         self.assertIn("journal state=ok", exchange.admin("status"))
         self.assertEqual(exchange.stop(), 0)
         data = (self.directory / "run.journal").read_bytes()
-        self.assertEqual(struct.unpack("!QQ", data[:16]), (0x455853494D4A4E4C, 3))
+        self.assertEqual(struct.unpack("!QQ", data[:16]), (0x455853494D4A4E4C, 4))
         count = struct.unpack("!Q", data[40:48])[0]
-        offset = 56 + 108 * count
+        offset = 48 + 108 * count
         tags = []
-        while offset < len(data) - 24:
+        while offset < len(data) - 16:
             sequence, size, tag = struct.unpack("!QQQ", data[offset:offset + 24])
             self.assertEqual(sequence, len(tags))
-            self.assertLessEqual(size + 32, 136)
+            self.assertLessEqual(size + 24, 128)
             tags.append(tag)
-            offset += size + 32
-        self.assertEqual(offset, len(data) - 24)
-        magic, records, _ = struct.unpack("!QQQ", data[-24:])
+            offset += size + 24
+        self.assertEqual(offset, len(data) - 16)
+        magic, records = struct.unpack("!QQ", data[-16:])
         self.assertEqual(magic, 0x455853494D454E44)
         self.assertEqual(records, len(tags))
         self.assertGreaterEqual(records, 2)
@@ -389,12 +382,11 @@ class ExsimExchangedTests(unittest.TestCase):
         self.assertEqual(exchange.stop(), 0)
         good = (self.directory / "run.journal").read_bytes()
         self.assertEqual(replay(self.directory / "run.journal").returncode, 0)
-        first = 56 + 108 * struct.unpack("!Q", good[40:48])[0]
-        second = first + struct.unpack("!Q", good[first + 8:first + 16])[0] + 32
+        first = 48 + 108 * struct.unpack("!Q", good[40:48])[0]
+        second = first + struct.unpack("!Q", good[first + 8:first + 16])[0] + 24
         digest = second + 16 + struct.unpack("!Q", good[second + 8:second + 16])[0]
-        # A different output digest for record 1, resealed with a valid checksum.
-        sealed = good[second:digest] + struct.pack("!Q", struct.unpack("!Q", good[digest:digest + 8])[0] ^ 1)
-        divergent = good[:second] + sealed + struct.pack("!Q", fnv1a(sealed)) + good[digest + 16:]
+        # A different output digest for record 1.
+        divergent = good[:digest] + bytes([good[digest] ^ 1]) + good[digest + 1:]
         for name, data, message in (("divergent", divergent, "divergence at sequence 1: NEW_ORDER"),
                                     ("truncated", good[:-10], "truncated")):
             with self.subTest(name):
