@@ -72,6 +72,8 @@ These are what a reviewer should be able to see in the code. They are the review
 
 ### 6. Testing
 
+I want to avoid useless test as much as possible. the goal for exsim is for it to be EXCHANGE SIMULATOR for internal use, to test quantitative trading strategy. It it not design to handle real transaction or any attacker. so the test should reflect that. We prioritise functionality and perfectly correct behaviour, not immunity to prevent it from vicious attack as it never design to handle them in the first place.
+
 - Unit tests for components, integration tests for sockets and processes.
 - Tests mirror the `src/` layout and run in CI with sanitizers.
 

@@ -90,21 +90,6 @@ TEST_CASE(proto_soup, typed_and_pipeline) {
     const char too_large[] = {0, 2};
     CHECK_EQ(small.feed(too_large, consumed, packet), Status::full);
 }
-TEST_CASE(proto_mold, malformed) {
-    char b[32]{};
-    mold::PacketReader reader;
-    wire::store16(b + 18, 1);
-    wire::store16(b + 20, 0);
-    CHECK_EQ(reader.reset({b, 22}), Status::invalid_length);
-    wire::store16(b + 20, 65535);
-    CHECK_EQ(reader.reset({b, 22}), Status::incomplete);
-    wire::store16(b + 18, 0);
-    CHECK_EQ(reader.reset({b, 21}), Status::invalid_length);
-    mold::PacketBuilder builder(b);
-    CHECK(builder.reset("SESSION", 0));
-    CHECK_EQ(builder.append({}), Status::invalid_length);
-    CHECK(!builder.reset("TOO LONG SESSION", 0));
-}
 
 TEST_CASE(proto_mold, randomized_packets) {
     std::mt19937 rng(7);

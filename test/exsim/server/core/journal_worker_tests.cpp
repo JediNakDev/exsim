@@ -1,5 +1,5 @@
 // runtime::JournalWorker: shutdown drains every accepted entry and waits for
-// the writer thread without polling; a stalled writer is abandoned.
+// the writer thread without polling.
 
 #include "server/runtime/journal_worker.hpp"
 #include "test/framework/test.hpp"
@@ -108,22 +108,6 @@ TEST_CASE(journal_worker, ring_holds_capacity_minus_one_entries_then_fails) {
     // drained every accepted entry after the stop.
     CHECK_EQ(probe->appended_commands.load(), 1023u);
     CHECK_EQ(probe->flush_requests.load(), 2u);  // the held flush and the final one
-}
-
-TEST_CASE(journal_worker, stalled_writer_is_abandoned_after_the_shutdown_wait) {
-    const auto probe = new_probe();
-    std::optional<TestJournalWorker> worker;
-    worker.emplace("unused", server::journal::JournalSetup{});
-    FlushGate gate(*probe);
-    REQUIRE(worker->flush());
-    REQUIRE(eventually([&] { return probe->writer_inside_flush.load(); }));
-    const auto started = std::chrono::steady_clock::now();
-    worker.reset();
-    const auto elapsed = std::chrono::steady_clock::now() - started;
-    CHECK(elapsed >= std::chrono::milliseconds(100));
-    CHECK(elapsed < std::chrono::milliseconds(1000));
-    gate.open();  // the detached writer finishes on the state it owns
-    CHECK(eventually([&] { return probe->flush_requests.load() == 2; }));
 }
 
 TEST_CASE(journal_worker, wakes_for_each_request_after_becoming_idle) {

@@ -11,7 +11,7 @@ CXXFLAGS += -Wno-interference-size
 # On arm64, GCC 12, 13.1 to 13.3.0 and 14.1 to 14.2.0 can leave ASan fake stack frames marked in use after a return.
 # Once a thread has no free frame of one size, each call needing that size scans the full table (about 7 us) and stack
 # use after return in those frames goes undetected. Those releases turn the check off. x86-64 builds, as in CI, fixed
-# releases and 13.3.1 or 14.2.1 snapshots (which may hold the fix) keep it. The unit test fails on one without the fix.
+# releases and 13.3.1 or 14.2.1 snapshots (which may hold the fix) keep it.
 ifneq ($(filter aarch64%,$(shell $(CXX) -dumpmachine)),)
 ifneq ($(filter 12.% 13.1.% 13.2.% 13.3.0 14.1.% 14.2.0,$(shell $(CXX) -dumpfullversion)),)
 ASAN_USE_AFTER_RETURN := --param=asan-use-after-return=0
@@ -131,7 +131,7 @@ bench-wire:
 	$(MAKE) MODE=bench BUILD=$(BENCH_BUILD) $(BENCH_BUILD)/exsim_exchanged $(BENCH_BUILD)/exsim_wire_bench
 	$(BENCH_BUILD)/exsim_wire_bench $(ARGS)
 
-# One libFuzzer harness per parser of untrusted input (test/fuzz/*.cpp). libFuzzer ships with LLVM clang,
+# One libFuzzer harness per order entry gateway (test/fuzz/*.cpp). libFuzzer ships with LLVM clang,
 # not Apple clang; clang 19 is the first with std::hardware_destructive_interference_size on libstdc++.
 # Each runs FUZZ_SECONDS from its seeds, keeps new inputs in build/fuzz/corpus/<name>, and stops at
 # the first crash, leaving the input in build/fuzz/. FILTER picks harnesses by substring. An input runs
@@ -147,11 +147,9 @@ $(FUZZ_NAMES:%=$(BUILD)/fuzz_%): $(BUILD)/fuzz_%: $(BUILD)/obj/test/fuzz/%.o $(L
 # build/fuzz always, so a BUILD= given here cannot link objects built without coverage or sanitizers.
 fuzz:
 	$(MAKE) MODE=fuzz CXX=$(FUZZ_CXX) BUILD=build/fuzz fuzz-run
-# The config harness starts from the example configs; the others from test/fuzz/seeds/<name>.
 fuzz-run: $(FUZZ_RUN:%=$(BUILD)/fuzz_%)
 	for name in $(FUZZ_RUN); do \
-		seeds=test/fuzz/seeds/$$name; [ $$name != config ] || seeds=config/examples; \
 		mkdir -p $(BUILD)/corpus/$$name && \
 		$(BUILD)/fuzz_$$name -max_total_time=$(FUZZ_SECONDS) -timeout=60 -print_final_stats=1 \
-			-artifact_prefix=$(BUILD)/$$name- $(BUILD)/corpus/$$name $$seeds || exit 1; \
+			-artifact_prefix=$(BUILD)/$$name- $(BUILD)/corpus/$$name test/fuzz/seeds/$$name || exit 1; \
 	done

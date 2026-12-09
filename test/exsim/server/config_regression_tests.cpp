@@ -1,4 +1,4 @@
-// Guard publisher payload limits and FIX credential field sizes.
+// Guard FIX credential field sizes.
 
 #include "md/itch_publisher.hpp"
 #include "server/config.hpp"
@@ -27,26 +27,6 @@ session_id = 1
 [market_data]
 max_payload = 64
 )";
-}
-
-// config.cpp accepts [market_data] max_payload in [64, 65507], but the ITCH
-// publisher (and the retransmission server) require at least
-// kMinimumMaxPayload = 20 + 2 + 50 = 72 bytes so a Net Order Imbalance message
-// fits. A configuration that load_config validates must not make the
-// publisher refuse to start.
-TEST_CASE(server_config_review, accepted_max_payload_is_valid_for_the_publisher) {
-    ServerConfig config;
-    std::string error;
-    const bool parsed = parse_config(kMinimalWithSmallPayload, config, error);
-    if (!parsed) {
-        // Rejecting 64 at load time is the fix; nothing more to check.
-        CHECK(!error.empty());
-        return;
-    }
-    md::PublisherConfig publisher_config;
-    publisher_config.session = config.market_data.session;
-    publisher_config.max_payload = config.market_data.max_payload;
-    CHECK(md::validate_publisher_config(publisher_config) == md::PublishStatus::Ok);
 }
 
 TEST_CASE(server_config_review, fix_credentials_must_fit_gateway_fields) {

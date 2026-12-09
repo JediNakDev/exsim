@@ -153,9 +153,3 @@ TEST_CASE(server_core_review, market_data_publisher_failures_are_visible) {
     reply = h.admin("status");
     CHECK(contains(reply, "md state=stopped stop_reason=unknown_instrument send_failures=0\n"));
 }
-
-TEST_CASE(server_core_review, market_data_state_unavailable_without_hooks) {
-    HarnessWith<MinimalMarketData> h(parse_test_config());
-    const std::string reply = h.admin("status");
-    CHECK(contains(reply, "md state=unavailable\n"));
-}

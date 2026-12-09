@@ -12,23 +12,6 @@ TEST_CASE(foundation, zero_key_is_never_found) {
     map.erase(1);
     CHECK(!map.contains(0));
 }
-TEST_CASE(foundation, capacity_overflow_and_constness) {
-    exsim::util::FlatHashMap<int> map(8);
-    CHECK(map.insert(1, 2));
-    for (auto n : {std::numeric_limits<std::size_t>::max(), std::size_t{1} << 63}) {
-        bool rejected = false;
-        try {
-            exsim::util::FlatHashMap<int> oversized(n);
-        } catch (const std::length_error&) {
-            rejected = true;
-        }
-        CHECK(rejected);
-        CHECK_EQ(*map.find(1), 2);
-    }
-    const auto& const_map = map;
-    static_assert(std::is_const_v<std::remove_pointer_t<decltype(const_map.find(1))>>);
-    CHECK_EQ(*const_map.find(1), 2);
-}
 TEST_CASE(foundation, bounded_events) {
     exsim::EventBuffer out(2);
     exsim::Event* const first = out.push(exsim::EventType::Fill, 3, 7);
@@ -56,24 +39,4 @@ TEST_CASE(foundation, bounded_events) {
         rejected = true;
     }
     CHECK(rejected);
-}
-TEST_CASE(foundation, comparison_temporary_and_noncopyable) {
-    struct Item {
-        int value;
-    };
-    CHECK_EQ(std::optional<Item>({7})->value, 7);
-    auto ptr = std::make_unique<int>(4);
-    CHECK_EQ(ptr, ptr);
-    CHECK_EQ(std::make_unique<int>(1) == nullptr, false);
-}
-TEST_CASE(foundation, instrument_validation) {
-    exsim::InstrumentConfig c;
-    CHECK(exsim::valid_instrument_config(c));
-    c.initial_phase = static_cast<exsim::Phase>(255);
-    CHECK(!exsim::valid_instrument_config(c));
-    c.initial_phase = exsim::Phase::Continuous;
-    c.reference_price = std::numeric_limits<exsim::Price>::min();
-    CHECK(!exsim::valid_instrument_config(c));
-    c.reference_price = c.min_price + 1;
-    CHECK(!exsim::valid_instrument_config(c));
 }

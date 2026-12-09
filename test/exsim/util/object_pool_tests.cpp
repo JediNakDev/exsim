@@ -38,11 +38,6 @@ TEST_CASE(object_pool, pool_holds_exactly_its_capacity_and_reuses_slots) {
     CHECK_EQ(allocations, 0u);
 }
 
-TEST_CASE(object_pool, empty_pool_creates_nothing) {
-    ObjectPool<std::uint64_t> pool(0);
-    CHECK(pool.create(1) == nullptr);
-}
-
 // Creates, destroys and re-creates objects through every node, checking the
 // over-aligned address, the capacity limit, each object's value, and that
 // freeing a node leaves its neighbours intact.

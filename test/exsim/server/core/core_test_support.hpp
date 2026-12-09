@@ -188,22 +188,6 @@ struct RecordingMarketData {
     void on_shutdown(Timestamp) { ++recorder.market_data_shutdown_calls; }
 };
 
-// Packet faults but no reset hook, one-argument timer, no sequence, no shutdown.
-struct NoResetMarketData {
-    Recorder& recorder;
-    md::PacketFaultInjector injector{1500, 8};
-    void on_events(std::span<const Event> batch) {
-        recorder.events.insert(recorder.events.end(), batch.begin(), batch.end());
-        recorder.batch_ends.push_back(recorder.events.size());
-    }
-    void flush() { ++recorder.flushes; }
-    md::PacketFaultInjector& packet_faults() noexcept { return injector; }
-    void on_timer(Timestamp now) {
-        ++recorder.market_data_timer_calls;
-        recorder.market_data_timer_times.push_back(now);
-    }
-};
-
 // Only the required members.
 struct MinimalMarketData {
     Recorder& recorder;

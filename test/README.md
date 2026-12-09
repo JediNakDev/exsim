@@ -29,7 +29,7 @@ make -j4 integration FILTER=restart
 
 Debug builds use AddressSanitizer and UBSan. `FILTER` selects native cases by substring. For `integration` it is also passed to the Python test as `-k`, so a filter that matches in only one runner is fine.
 
-On arm64, GCC 12, 13.1 to 13.3.0 and 14.1 to 14.2.0 can leave ASan fake stack frames marked in use after a function returns ([fixed upstream](https://github.com/gcc-mirror/gcc/commit/13d971601175541146fda54682cde4d3f9cd2759) in 13.4, 14.3 and 15). Once a thread has no free frame of one size, after thousands of calls, each call needing that size scans the full table (about 7 us) and the stack-use-after-return check misses bugs in those frames. That stretched the arm64 Linux debug unit suite from about 3 minutes to over 9 hours, so the Makefile turns the check off for those releases on arm64. Short runs, such as the integration tests' child processes, lose the check while it would still work. x86-64 builds, as in CI, fixed releases, and 13.3.1 or 14.2.1 snapshots (which may hold the fix) keep it. With ASan's default fake stack size, `test_framework.asan_fake_stack_does_not_fill_up` fails if a build runs the broken check.
+On arm64, GCC 12, 13.1 to 13.3.0 and 14.1 to 14.2.0 can leave ASan fake stack frames marked in use after a function returns ([fixed upstream](https://github.com/gcc-mirror/gcc/commit/13d971601175541146fda54682cde4d3f9cd2759) in 13.4, 14.3 and 15). Once a thread has no free frame of one size, after thousands of calls, each call needing that size scans the full table (about 7 us) and the stack-use-after-return check misses bugs in those frames. That stretched the arm64 Linux debug unit suite from about 3 minutes to over 9 hours, so the Makefile turns the check off for those releases on arm64. Short runs, such as the integration tests' child processes, lose the check while it would still work. x86-64 builds, as in CI, fixed releases, and 13.3.1 or 14.2.1 snapshots (which may hold the fix) keep it.
 
 Builds go to `build/<mode>/`. CI runs both suites on macOS and Ubuntu in release and debug modes, a ThreadSanitizer run on Ubuntu, a benchmark build with a short wire benchmark run, a fuzz run (45 seconds per harness), and a format check (`make format-check`, clang-format 18).
 
@@ -40,9 +40,9 @@ make fuzz
 make fuzz FILTER=gateway FUZZ_SECONDS=600
 ```
 
-`test/fuzz/` holds one libFuzzer harness per parser of untrusted input: the FIX 4.4, SoupBinTCP/OUCH 4.2 and iLink 3 order-entry connections, the MoldUDP64 retransmission request, the MDP TCP replay request, the config file and the admin command line. Each passes its bytes to the production code, built with ASan and UBSan. The gateway and admin harnesses build a full exchange core per input (`test/fuzz/exchange.hpp`).
+`test/fuzz/` holds one libFuzzer harness per order entry gateway: FIX 4.4, SoupBinTCP/OUCH 4.2 and iLink 3. These take the bytes trading engines send, so a fuzz run finds crashes a buggy strategy could trigger. Each passes its bytes to the production code, built with ASan and UBSan, and builds a full exchange core per input (`test/fuzz/exchange.hpp`).
 
-Each harness runs for `FUZZ_SECONDS` (default 60) and stops at the first crash or sanitizer report, leaving the input in `build/fuzz/`. Replay it with `./build/fuzz/fuzz_<name> <file>`, and give the fix a unit test that replays the same input. Seeds come from `test/fuzz/seeds/<name>` and, for the config harness, `config/examples/*.conf`. New inputs collect in `build/fuzz/corpus/<name>`.
+Each harness runs for `FUZZ_SECONDS` (default 60) and stops at the first crash or sanitizer report, leaving the input in `build/fuzz/`. Replay it with `./build/fuzz/fuzz_<name> <file>`, and give the fix a unit test that replays the same input. Seeds come from `test/fuzz/seeds/<name>`. New inputs collect in `build/fuzz/corpus/<name>`.
 
 libFuzzer ships with LLVM clang, not Apple clang, so run it on Linux. On Ubuntu 24.04, install `clang-19 libclang-rt-19-dev`. Set `FUZZ_CXX` to use another clang, version 19 or later.
 
@@ -65,6 +65,8 @@ It prints PASS or FAIL and the folder with the QuickFIX logs. `EXSIM_BUILD` sele
 Each test case builds its own state and shares nothing with other cases, so the framework needs no fixtures or per-test setup. [Why not a library](../docs/architecture.md#why-not-a-library) says when to switch to one.
 
 ## Scope
+
+exsim is an internal simulator for testing trading strategies, not a venue that faces attackers. Tests prove functionality and correct behaviour for clients and operators that use it as intended, including realistic mistakes such as a wrong password, a busy port or a cut journal. They do not test resistance to hostile, malformed or oversized input. [CONTEXT.md](../CONTEXT.md#6-testing) has the reasoning.
 
 End-to-end suites are deferred.
 

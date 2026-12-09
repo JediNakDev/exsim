@@ -1,5 +1,5 @@
-// Identifiers, instruments, the phases that accept new orders, the order of
-// NewOrder validation and the engine configuration bounds.
+// Lot sizes, instrument rules and limits, post-only admission at capacity,
+// and the level quantity cap.
 
 #include <test/exsim/engine/engine_fixture.hpp>
 
@@ -179,17 +179,4 @@ TEST_CASE(engine_capacity, rejects_an_order_that_would_rest_past_max_level_qty) 
     CHECK(!fixture.events[0].replaced.priority_kept);
     CHECK(fixture.events[1].type == EventType::Rested);
     CHECK_EQ(fixture.engine.live_order_count(), std::size_t{3});
-}
-
-TEST_CASE(engine_capacity, invalid_engine_configs_throw) {
-    for (auto config : {EngineConfig{1, 0}, EngineConfig{0, 1}, EngineConfig{65536, 1},
-                        EngineConfig{1, std::size_t{UINT32_MAX} + 1}}) {
-        bool threw = false;
-        try {
-            MatchingEngine engine(config);
-        } catch (const std::invalid_argument&) {
-            threw = true;
-        }
-        CHECK(threw);
-    }
 }
