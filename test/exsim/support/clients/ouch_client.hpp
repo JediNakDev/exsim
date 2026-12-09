@@ -164,7 +164,6 @@ public:
 
     [[nodiscard]] OuchClientState state() const noexcept { return state_; }
     [[nodiscard]] std::uint64_t next_expected_sequence() const noexcept { return next_expected_sequence_; }
-    [[nodiscard]] std::uint64_t sequenced_messages_received() const noexcept { return sequenced_messages_received_; }
     [[nodiscard]] Transport& transport() noexcept { return transport_; }
     [[nodiscard]] const Transport& transport() const noexcept { return transport_; }
 
@@ -223,7 +222,6 @@ private:
             return;
         }
         const std::uint64_t sequence = next_expected_sequence_++;
-        ++sequenced_messages_received_;
         if (payload.empty()) {
             report_unknown(payload, sequence);
             return;
@@ -345,7 +343,6 @@ private:
     protocol::soupbintcp::FrameReader frame_reader_;
     std::uint64_t next_expected_sequence_ = 1;
     std::uint64_t requested_sequence_ = 0;
-    std::uint64_t sequenced_messages_received_ = 0;
     Timestamp last_sent_ns_ = 0;
     Timestamp last_received_ns_ = 0;
     OuchClientState state_ = OuchClientState::Disconnected;

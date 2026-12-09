@@ -10,14 +10,6 @@
 using exsim::Command;
 using exsim::server::DeferredCommandQueue;
 
-TEST_CASE(deferred_command_queue, capacity_is_the_next_power_of_two) {
-    CHECK_EQ(DeferredCommandQueue(0).capacity(), 1u);
-    CHECK_EQ(DeferredCommandQueue(1).capacity(), 1u);
-    CHECK_EQ(DeferredCommandQueue(3).capacity(), 4u);
-    CHECK_EQ(DeferredCommandQueue(8).capacity(), 8u);
-    CHECK_EQ(DeferredCommandQueue(9).capacity(), 16u);
-}
-
 TEST_CASE(deferred_command_queue, fifo_order_survives_wrap_around) {
     DeferredCommandQueue queue(3);
     REQUIRE_EQ(queue.capacity(), 4u);

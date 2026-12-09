@@ -149,13 +149,8 @@ public:
     }
 
     [[nodiscard]] std::uint64_t next_sequence() const noexcept { return next_sequence_; }
-    // One past the highest sequence the feed has announced so far.
-    [[nodiscard]] std::uint64_t known_end_sequence() const noexcept { return known_end_sequence_; }
     [[nodiscard]] bool gap_open() const noexcept { return started_ && next_sequence_ < known_end_sequence_; }
-    [[nodiscard]] bool request_outstanding() const noexcept { return request_.active; }
-    [[nodiscard]] bool end_of_session_seen() const noexcept { return end_of_session_seen_; }
     [[nodiscard]] bool end_of_session_reached() const noexcept { return end_of_session_reported_; }
-    [[nodiscard]] std::size_t buffered_messages() const noexcept { return buffered_count_; }
     [[nodiscard]] const ReceiverStats& stats() const noexcept { return stats_; }
 
 private:

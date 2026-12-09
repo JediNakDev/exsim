@@ -174,10 +174,6 @@ public:
         return result;
     }
 
-    [[nodiscard]] const std::map<std::string, ModelTokenInstructions>& used_tokens(int user) const {
-        return used_tokens_[user];
-    }
-
 private:
     static bool valid_quantity(Quantity shares) { return shares > 0 && shares <= kMaximumQuantity; }
     static bool valid_price(Price price) {

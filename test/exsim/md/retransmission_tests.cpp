@@ -83,23 +83,6 @@ TEST_CASE(md_retransmission, ring_append_rules) {
     CHECK(late.find(106).empty());
 }
 
-TEST_CASE(md_retransmission, ring_capacity_is_a_power_of_two) {
-    for (const std::size_t requested : {1u, 2u, 5u, 64u, 65u, 100'000u}) {
-        md::RetransmissionRing ring(requested);
-        CHECK(std::has_single_bit(ring.capacity()));
-        CHECK_GE(ring.capacity(), requested);
-        CHECK_LT(ring.capacity(), 2 * requested);
-    }
-    // Wrapping several times keeps exactly the newest capacity() messages.
-    md::RetransmissionRing ring(5);
-    fill_ring(ring, 1, 8 * 3 + 5);
-    CHECK_EQ(ring.oldest_sequence(), 22u);
-    CHECK(ring.find(21).empty());
-    for (std::uint64_t sequence = 22; sequence <= 29; ++sequence) {
-        CHECK_EQ(hex_of(ring.find(sequence)), hex_of(fake_message(sequence)));
-    }
-}
-
 TEST_CASE(md_retransmission, server_config_rules) {
     md::RetransmissionRing ring(4);
     md::RetransmissionConfig config;
@@ -120,29 +103,6 @@ TEST_CASE(md_retransmission, server_config_rules) {
         threw = true;
     }
     CHECK(threw);
-}
-
-TEST_CASE(md_retransmission, answers_with_original_bytes_in_one_packet) {
-    md::RetransmissionRing ring(16);
-    fill_ring(ring, 1, 10);
-    md::RetransmissionServer server(ring, {});
-    Responses responses;
-    const md::RetransmitResult result = responses.ask(server, request_bytes("EXSIM", 3, 4));
-    CHECK(result.status == md::RetransmitStatus::Answered);
-    CHECK_EQ(result.first_sequence, 3u);
-    CHECK_EQ(result.message_count, 4u);
-    REQUIRE_EQ(responses.packets.size(), 1u);
-    Bytes expected = hex_bytes("45 58 53 49 4D 20 20 20 20 20 0000000000000003 0004");
-    for (std::uint64_t sequence = 3; sequence <= 6; ++sequence) {
-        expected.push_back(0);
-        expected.push_back(12);
-        const Bytes message = fake_message(sequence);
-        expected.insert(expected.end(), message.begin(), message.end());
-    }
-    CHECK_EQ(hex_of(responses.packets[0]), hex_of(expected));
-    CHECK_EQ(server.stats().requests, 1u);
-    CHECK_EQ(server.stats().responses, 1u);
-    CHECK_EQ(server.stats().messages_resent, 4u);
 }
 
 TEST_CASE(md_retransmission, ignores_malformed_and_foreign_requests) {

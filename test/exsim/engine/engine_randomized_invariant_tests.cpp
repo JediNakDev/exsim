@@ -281,3 +281,133 @@ TEST_CASE(engine_randomized, invariants_hold_after_every_command_seed_20261103) 
 TEST_CASE(engine_randomized, invariants_hold_after_every_command_seed_deadbeef) {
     run_randomized_invariant_sweep(0xdeadbeefULL, 6000);
 }
+
+// Every command kind with random fields: the tight-buffer refusal leaves the
+// output untouched, and two engines fed the same stream agree.
+TEST_CASE(engine_contract, retry_randomized_all_commands) {
+    const EngineConfig config{2, 32};
+    EngineFixture a(Phase::PreOpen, 1, config), b(Phase::PreOpen, 1, config);
+    EventBuffer short_out(1);
+    std::mt19937 rng(9304);
+    for (unsigned i = 0; i < 12000; ++i) {
+        Command cmd;
+        const auto token = 1 + rng() % 48;
+        const auto price = 10 * (1 + rng() % 20);
+        const auto qty = 1 + rng() % 30;
+        switch (rng() % 8) {
+            case 0: cmd = CancelOrder{i, 1, token, 77, static_cast<Quantity>(rng() % 20)}; break;
+            case 1:
+                cmd = ReplaceOrder{i,
+                                   1,
+                                   token,
+                                   static_cast<ClOrdId>(rng() % 49),
+                                   static_cast<Price>(price),
+                                   static_cast<Quantity>(qty),
+                                   bool(rng() % 2)};
+                break;
+            case 2:
+                cmd = MassCancel{i, static_cast<SessionId>(1 + rng() % 2), static_cast<InstrumentId>(rng() % 3), 66,
+                                 bool(rng() % 2)};
+                break;
+            case 3: cmd = SetPhase{i, static_cast<InstrumentId>(rng() % 3), static_cast<Phase>(rng() % 6)}; break;
+            default: {
+                auto n = limit_order(1, token, static_cast<Side>(rng() % 3), price, qty);
+                n.ts = i;
+                n.owner = rng() % 3;
+                n.stp = static_cast<StpMode>(rng() % 5);
+                n.tif = static_cast<TimeInForce>(rng() % 5);
+                n.type = static_cast<OrdType>(rng() % 3);
+                n.post_only = rng() % 2;
+                cmd = n;
+                break;
+            }
+        }
+        short_out.clear();
+        Event* const marker = short_out.push(EventType::PhaseChanged, 0, 999);
+        REQUIRE(marker != nullptr);
+        marker->phase_changed = {Phase::Closed, Phase::Halted};
+        const auto before = event_stream_digest(short_out);
+        REQUIRE(a.engine.handle(cmd, short_out) == HandleResult::InsufficientOutput);
+        CHECK_EQ(event_stream_digest(short_out), before);
+        a.apply(cmd);
+        b.apply(cmd);
+        CHECK_EQ(event_stream_digest(a.events), event_stream_digest(b.events));
+        check_book_invariants(a.engine);
+    }
+}
+
+// Two engines with a reference price above the band: same events, and executed
+// plus canceled plus live leaves always equals the quantity accepted and amended.
+TEST_CASE(engine_invariants, randomized_commands_and_deterministic_active_fields) {
+    MatchingEngine a({2, 32}), b({2, 32});
+    for (const char* symbol : {"A", "B"}) {
+        InstrumentConfig c = small_instrument_config(symbol);
+        c.tick_size = 100;
+        c.min_price = 100;
+        c.max_price = 10'000'000;
+        c.reference_price = 1'000'000;
+        REQUIRE(a.add_instrument(c) != 0);
+        REQUIRE(b.add_instrument(c) != 0);
+    }
+    EventBuffer x(128), y(128);
+    std::mt19937 rng(7319);
+    std::int64_t expected = 0, executed = 0, canceled = 0;
+    for (unsigned i = 0; i < 20000; ++i) {
+        Command c;
+        const auto kind = rng() % 10;
+        const SessionId session = static_cast<SessionId>(1 + rng() % 3);
+        const ClOrdId token = 1 + rng() % 40;
+        if (kind < 5) {
+            NewOrder n;
+            n.ts = i;
+            n.instrument = static_cast<InstrumentId>(1 + rng() % 2);
+            n.session = session;
+            n.cl_ord_id = token;
+            n.owner = rng() % 4;
+            n.side = static_cast<Side>(rng() % 2);
+            n.price = 100 * (1 + rng() % 20);
+            n.qty = 1 + rng() % 30;
+            n.tif = static_cast<TimeInForce>(rng() % 4);
+            n.stp = static_cast<StpMode>(rng() % 4);
+            n.type = rng() % 8 == 0 ? OrdType::Market : OrdType::Limit;
+            c = n;
+        } else if (kind == 5)
+            c = CancelOrder{i, session, token, 99, static_cast<Quantity>(rng() % 40)};
+        else if (kind == 6)
+            c = ReplaceOrder{i,
+                             session,
+                             token,
+                             static_cast<ClOrdId>(rng() % 40),
+                             static_cast<Price>(100 * (1 + rng() % 20)),
+                             static_cast<Quantity>(1 + rng() % 30),
+                             rng() % 2 == 0};
+        else if (kind == 7)
+            c = MassCancel{i, session, static_cast<InstrumentId>(rng() % 3), 88, rng() % 2 == 0};
+        else
+            c = SetPhase{i, static_cast<InstrumentId>(rng() % 3), static_cast<Phase>(rng() % 5)};
+        auto old = c.type == CommandType::Replace ? a.find_order(c.replace.session, c.replace.orig_cl_ord_id)
+                                                  : std::optional<OrderInfo>{};
+        x.clear();
+        y.clear();
+        REQUIRE(a.handle(c, x) == HandleResult::Applied);
+        REQUIRE(b.handle(c, y) == HandleResult::Applied);
+        CHECK_EQ(event_stream_digest(x), event_stream_digest(y));
+        for (const auto& e : x) {
+            if (e.type == EventType::Accepted) expected += e.accepted.qty;
+            if (e.type == EventType::Replaced) {
+                REQUIRE(old);
+                expected += std::int64_t{e.replaced.qty} - old->qty;
+            }
+            if (e.type == EventType::Fill) {
+                CHECK(e.fill.qty > 0);
+                executed += 2ll * e.fill.qty;
+            }
+            if (e.type == EventType::Canceled) canceled += e.canceled.canceled_qty;
+        }
+        // Cancel reductions change current qty but are already counted by the cancellation.
+        std::int64_t leaves = 0;
+        for (const OrderInfo& o : testsupport::live_orders(a)) leaves += o.leaves_qty;
+        CHECK_EQ(expected, executed + canceled + leaves);
+        check_book_invariants(a);
+    }
+}

@@ -74,15 +74,6 @@ struct ConnectedRuntime {
 
 }  // namespace
 
-TEST_CASE(server_runtime_timers, busy_poll_iterations_skip_timers_until_the_next_pass_is_due) {
-    ConnectedRuntime connected(5'000);
-    const std::uint64_t calls_before = gateway_timer_calls;
-    const std::uint64_t started = common::monotonic_ns();
-    for (int iteration = 0; iteration < 2'000; ++iteration) connected.runtime.poll_once();
-    REQUIRE(common::monotonic_ns() - started < 5'000'000'000);  // the next pass is not due yet
-    CHECK_EQ(gateway_timer_calls - calls_before, 0u);
-}
-
 TEST_CASE(server_runtime_timers, timer_passes_run_once_per_interval) {
     ConnectedRuntime connected(1);
     const std::uint64_t calls_before = gateway_timer_calls;

@@ -1,4 +1,3 @@
-#include "test/exsim/engine/live_orders.hpp"
 #ifndef TESTS_EXSIM_ENGINE_ENGINE_FIXTURE_HPP
 #define TESTS_EXSIM_ENGINE_ENGINE_FIXTURE_HPP
 
@@ -63,6 +62,14 @@ struct EngineFixture {
         return events;
     }
 
+    // Applies a limit order that must rest and returns its order id.
+    OrderId rest(const NewOrder& order) {
+        apply(order);
+        REQUIRE_EQ(events.size(), std::size_t{2});
+        REQUIRE_EQ(events[1].type, EventType::Rested);
+        return events[0].accepted.order_id;
+    }
+
     const Event& only_event() const {
         REQUIRE_EQ(events.size(), std::size_t{1});
         return events[0];
@@ -102,27 +109,10 @@ inline NewOrder market_order(SessionId session, ClOrdId token, Side side, Quanti
     return order;
 }
 
-inline std::vector<OrderId> level_fifo(const MatchingEngine& engine, InstrumentId instrument, Side side, Price price) {
-    std::vector<OrderId> ids(engine.live_order_count() + 1);
-    ids.resize(exsim::testsupport::level_orders(engine, instrument, side, price, ids.data(), ids.size()));
-    return ids;
-}
-
 inline std::vector<LevelInfo> full_depth(const MatchingEngine& engine, InstrumentId instrument, Side side) {
     std::vector<LevelInfo> levels(engine.live_order_count() + 1);
     levels.resize(engine.depth(instrument, side, levels.data(), levels.size()));
     return levels;
-}
-
-inline std::vector<OrderId> order_ids_of_events(const EventBuffer& events, EventType type) {
-    std::vector<OrderId> ids;
-    for (const Event& event : events) {
-        if (event.type != type) continue;
-        if (type == EventType::Canceled) ids.push_back(event.canceled.order_id);
-        if (type == EventType::Rested) ids.push_back(event.rested.order_id);
-        if (type == EventType::Accepted) ids.push_back(event.accepted.order_id);
-    }
-    return ids;
 }
 
 // Ordered active-field digest of an event stream. Never reads padding or

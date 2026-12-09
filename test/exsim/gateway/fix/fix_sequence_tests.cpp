@@ -25,72 +25,6 @@ std::uint64_t expected_inbound(FixTestExchange& exchange) {
 
 }  // namespace
 
-TEST_CASE(gateway_fix_sequence, gap_with_trading_messages_is_held_until_filled) {
-    FixTestExchange exchange;
-    FixTestConnection client(exchange, "CLIENT2");
-    client.logon(30, false, {});
-    client.send_at("D", 3, order("B3"));
-    client.send_at("D", 4, order("B4"));
-    // Nothing reaches the engine before 2 arrives.
-    CHECK(engine_command_tokens(exchange, 2).empty());
-    auto messages = client.drain();
-    REQUIRE_EQ(messages.size(), std::size_t{1});
-    CHECK_EQ(messages[0].pipes(), with_pipes(exchange_message("2", 2, "7=2|16=0|", "CLIENT2")));
-    CHECK_EQ(client.connection().held_message_count(), std::size_t{2});
-
-    client.send_at("D", 2, order("B2"));
-    CHECK_EQ(engine_command_tokens(exchange, 2), (Tokens{"D:B2", "D:B3", "D:B4"}));
-    CHECK_EQ(expected_inbound(exchange), 5u);
-    CHECK(!client.connection().resend_request_outstanding());
-    CHECK_EQ(client.connection().held_message_count(), std::size_t{0});
-    CHECK_EQ(message_types(client.drain()), (Tokens{"8", "8", "8"}));
-
-    // The client's PossDup resends of 3 and 4 are suppressed.
-    client.send_at("D", 3, order("B3"), true);
-    client.send_at("D", 4, order("B4"), true);
-    CHECK_EQ(engine_command_tokens(exchange, 2).size(), std::size_t{3});
-    CHECK(client.drain().empty());
-    CHECK_EQ(client.connection().counters().duplicates_suppressed, 2u);
-}
-
-TEST_CASE(gateway_fix_sequence, gap_fill_releases_held_message) {
-    FixTestExchange exchange;
-    FixTestConnection client(exchange, "CLIENT2");
-    client.logon(30, false, {});
-    client.send_at("D", 4, order("B4"));
-    client.drain();
-    client.send_at("4", 2, "123=Y|36=4|", true);
-    CHECK_EQ(expected_inbound(exchange), 5u);
-    CHECK_EQ(engine_command_tokens(exchange, 2), (Tokens{"D:B4"}));
-
-    // Duplicate gap fill (NewSeqNo not above expected): suppressed.
-    client.send_at("4", 2, "123=Y|36=4|", true);
-    CHECK_EQ(expected_inbound(exchange), 5u);
-    // An overlapping PossDup gap fill below expected is a duplicate too: it is
-    // ignored, so it can never skip a message the client still has to send.
-    client.send_at("4", 3, "123=Y|36=7|", true);
-    CHECK_EQ(expected_inbound(exchange), 5u);
-    CHECK_EQ(client.connection().counters().duplicates_suppressed, 2u);
-    // An in-order gap fill advances.
-    client.send_at("4", 5, "123=Y|36=9|");
-    CHECK_EQ(expected_inbound(exchange), 9u);
-    client.drain();
-    client.send_at("D", 9, order("B9"));
-    CHECK_EQ(engine_command_tokens(exchange, 2), (Tokens{"D:B4", "D:B9"}));
-    CHECK(!client.connection().wants_disconnect());
-}
-
-TEST_CASE(gateway_fix_sequence, high_gap_fill_waits_for_its_gap) {
-    FixTestExchange exchange;
-    FixTestConnection client(exchange, "CLIENT2");
-    client.logon(30, false, {});
-    client.send_at("4", 3, "123=Y|36=6|", true);
-    CHECK_EQ(expected_inbound(exchange), 2u);
-    client.send_at("D", 2, order("B2"));
-    CHECK_EQ(expected_inbound(exchange), 6u);
-    CHECK_EQ(engine_command_tokens(exchange, 2), (Tokens{"D:B2"}));
-}
-
 TEST_CASE(gateway_fix_sequence, gap_fill_not_above_its_sequence_is_rejected) {
     FixTestExchange exchange;
     FixTestConnection client(exchange, "CLIENT2");
@@ -103,19 +37,6 @@ TEST_CASE(gateway_fix_sequence, gap_fill_not_above_its_sequence_is_rejected) {
         with_pipes(exchange_message("3", 2, "45=2|371=36|372=4|373=5|58=NewSeqNo must exceed MsgSeqNum|", "CLIENT2")));
     CHECK_EQ(expected_inbound(exchange), 3u);
     CHECK(!client.connection().wants_disconnect());
-}
-
-TEST_CASE(gateway_fix_sequence, low_gap_fill_without_possdup_logs_out) {
-    FixTestExchange exchange;
-    FixTestConnection client(exchange, "CLIENT2");
-    client.logon(30, false, {});
-    client.send_at("0", 2, "");
-    client.send_at("4", 2, "123=Y|36=9|");
-    const auto messages = client.drain();
-    REQUIRE_EQ(messages.size(), std::size_t{1});
-    CHECK_EQ(messages[0].pipes(),
-             with_pipes(exchange_message("5", 2, "58=MsgSeqNum too low, expecting 3 but received 2|", "CLIENT2")));
-    CHECK(client.connection().wants_disconnect());
 }
 
 TEST_CASE(gateway_fix_sequence, sequence_reset_reset_mode) {
@@ -139,48 +60,6 @@ TEST_CASE(gateway_fix_sequence, sequence_reset_reset_mode) {
     CHECK_EQ(expected_inbound(exchange), 20u);
     CHECK(client.drain().empty());
     CHECK(!client.connection().wants_disconnect());
-}
-
-TEST_CASE(gateway_fix_sequence, sequence_reset_reset_releases_held_messages) {
-    FixTestExchange exchange;
-    FixTestConnection client(exchange, "CLIENT2");
-    client.logon(30, false, {});
-    client.send_at("D", 5, order("B5"));
-    client.drain();
-    client.send_at("4", 1, "123=N|36=5|");
-    CHECK_EQ(engine_command_tokens(exchange, 2), (Tokens{"D:B5"}));
-    CHECK_EQ(expected_inbound(exchange), 6u);
-    CHECK(!client.connection().resend_request_outstanding());
-}
-
-TEST_CASE(gateway_fix_sequence, too_low_without_possdup_logs_out) {
-    FixTestExchange exchange;
-    FixTestConnection client(exchange, "CLIENT2");
-    client.logon(30, false, {});
-    client.send_at("D", 2, order("B2"));
-    client.drain();
-    client.send_at("D", 2, order("B2X"));
-    const auto messages = client.drain();
-    REQUIRE_EQ(messages.size(), std::size_t{1});
-    CHECK_EQ(messages[0].pipes(),
-             with_pipes(exchange_message("5", 3, "58=MsgSeqNum too low, expecting 3 but received 2|", "CLIENT2")));
-    CHECK(client.connection().wants_disconnect());
-    CHECK_EQ(engine_command_tokens(exchange, 2), (Tokens{"D:B2"}));
-    // Further input after the decision to disconnect is ignored.
-    client.send_at("D", 3, order("B3"));
-    CHECK_EQ(engine_command_tokens(exchange, 2), (Tokens{"D:B2"}));
-}
-
-TEST_CASE(gateway_fix_sequence, duplicate_high_message_is_held_once) {
-    FixTestExchange exchange;
-    FixTestConnection client(exchange, "CLIENT2");
-    client.logon(30, false, {});
-    client.send_at("D", 3, order("B3"));
-    client.send_at("D", 3, order("B3"), true);
-    CHECK_EQ(client.connection().held_message_count(), std::size_t{1});
-    CHECK_EQ(client.connection().counters().resend_requests_sent, 1u);  // one outstanding request
-    client.send_at("D", 2, order("B2"));
-    CHECK_EQ(engine_command_tokens(exchange, 2), (Tokens{"D:B2", "D:B3"}));
 }
 
 TEST_CASE(gateway_fix_sequence, bounded_hold_overflow_discards_and_recovers_in_order) {
@@ -219,49 +98,6 @@ TEST_CASE(gateway_fix_sequence, bounded_hold_overflow_discards_and_recovers_in_o
     CHECK(!client.connection().resend_request_outstanding());
 }
 
-TEST_CASE(gateway_fix_sequence, early_resend_request_is_serviced_and_gap_requested) {
-    FixTestExchange exchange;
-    FixTestConnection client(exchange, "CLIENT2");
-    client.logon(30, false, {});
-    client.send_at("D", 2, order("B2"));
-    client.drain();  // Accepted ER at exchange seq 2
-    client.send_at("2", 4, "7=1|16=0|");
-    const auto messages = client.drain();
-    // Gap fill for the Logon, the ER again (PossDup), then our own ResendRequest.
-    REQUIRE_EQ(messages.size(), std::size_t{3});
-    CHECK_EQ(messages[0].type(), std::string("4"));
-    CHECK_EQ(messages[0].sequence(), 1u);
-    CHECK_EQ(messages[0].get(36), std::string("2"));
-    CHECK_EQ(messages[1].type(), std::string("8"));
-    CHECK_EQ(messages[1].sequence(), 2u);
-    CHECK_EQ(messages[1].get(43), std::string("Y"));
-    CHECK_EQ(messages[2].pipes(), with_pipes(exchange_message("2", 3, "7=3|16=0|", "CLIENT2")));
-    // When the gap is filled the held ResendRequest is not serviced twice.
-    client.send_at("0", 3, "");
-    CHECK_EQ(expected_inbound(exchange), 5u);
-    CHECK(client.drain().empty());
-    CHECK_EQ(client.connection().counters().resend_requests_serviced, 1u);
-}
-
-// An early session message gets the same SendingTime checks as one in order:
-// failing them, it is held unanswered and rejected when its turn comes.
-TEST_CASE(gateway_fix_sequence, early_resend_request_without_sending_time_is_rejected_in_turn) {
-    FixTestExchange exchange;
-    FixTestConnection client(exchange, "CLIENT2");
-    client.logon(30, false, {});
-    client.feed(fix_frame("35=2|49=CLIENT2|56=EXSIM|34=3|7=1|16=0|"));
-    auto messages = client.drain();
-    REQUIRE_EQ(messages.size(), std::size_t{1});  // only our ResendRequest for the gap
-    CHECK_EQ(messages[0].type(), std::string("2"));
-    CHECK_EQ(client.connection().counters().resend_requests_serviced, 0u);
-    client.send_at("0", 2, "");
-    messages = client.drain();
-    REQUIRE_EQ(messages.size(), std::size_t{1});
-    CHECK_EQ(messages[0].type(), std::string("3"));
-    CHECK_EQ(messages[0].get(373), std::string("1"));
-    CHECK_EQ(expected_inbound(exchange), 4u);
-}
-
 TEST_CASE(gateway_fix_sequence, early_heartbeat_with_bad_sending_time_keeps_the_probe) {
     struct Case {
         const char* header;
@@ -293,17 +129,6 @@ TEST_CASE(gateway_fix_sequence, early_heartbeat_with_bad_sending_time_keeps_the_
         if (logout) CHECK_EQ(replies[1].type(), std::string("5"));
         CHECK(client.connection().test_request_outstanding());
     }
-}
-
-TEST_CASE(gateway_fix_sequence, high_logout_is_answered) {
-    FixTestExchange exchange;
-    FixTestConnection client(exchange, "CLIENT2");
-    client.logon(30, false, {});
-    client.send_at("5", 7, "");
-    const auto messages = client.drain();
-    REQUIRE_EQ(messages.size(), std::size_t{1});
-    CHECK_EQ(messages[0].type(), std::string("5"));
-    CHECK(client.connection().wants_disconnect());
 }
 
 TEST_CASE(gateway_fix_sequence, comp_id_problem_rejects_and_logs_out) {

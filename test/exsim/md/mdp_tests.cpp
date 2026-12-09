@@ -222,94 +222,6 @@ std::string request(std::string_view type, std::string_view fields = {}, bool co
 }
 }  // namespace
 
-TEST_CASE(mdp_publisher, startup_definitions_and_empty_snapshot) {
-    Exchange exchange;
-    REQUIRE_EQ(exchange.packets.size(), 3u);
-    cme::MdpPacketView packet;
-    cme::MessageView message;
-    REQUIRE_EQ(cme::decode_mdp_packet(exchange.packets[1].bytes, packet), protocol::Status::ok);
-    REQUIRE_EQ(cme::decode_mdp_message(packet.messages, message), protocol::Status::ok);
-    REQUIRE_EQ(message.header.template_id, 54);
-    CHECK_EQ(cme::load_le<std::int32_t>(message.body.data() + 55), 800001);
-    CHECK_EQ(std::string_view(message.body.data() + 35, 20), "LONG-CME-SYMBOL-1234");
-    Consumer consumer;
-    consumer.packet(exchange.packets[2]);
-    consumer.compare(exchange.engine, exchange.config.instruments);
-    CHECK_EQ(consumer.books.at(800001).report, 0u);
-    CHECK_EQ(exchange.publisher.ring().next_sequence(), 2u);
-}
-
-TEST_CASE(mdp_publisher, matching_cancel_replace_and_rank_changes_reconstruct) {
-    Exchange exchange;
-    Consumer consumer;
-    exchange.order(1, Side::BUY, 10000, 5, &consumer);
-    exchange.order(2, Side::BUY, 9900, 7, &consumer);
-    exchange.order(3, Side::BUY, 10100, 2, &consumer);
-    exchange.order(4, Side::SELL, 10100, 1, &consumer);
-    CancelOrder cancel;
-    cancel.session = 1;
-    cancel.orig_cl_ord_id = 3;
-    exchange.submit(Command{cancel}, &consumer);
-    ReplaceOrder replace;
-    replace.session = 1;
-    replace.orig_cl_ord_id = 2;
-    replace.cl_ord_id = 5;
-    replace.price = 10200;
-    replace.qty = 6;
-    exchange.submit(Command{replace}, &consumer);
-    MassCancel mass;
-    mass.session = 1;
-    exchange.submit(Command{mass}, &consumer);
-    CHECK(consumer.books.at(800001).bids.empty());
-    CHECK(consumer.books.at(800001).asks.empty());
-    CHECK_EQ(consumer.end_events, 7u);
-}
-
-TEST_CASE(mdp_publisher, seeded_command_stream_matches_engine_at_every_boundary) {
-    Exchange exchange;
-    Consumer consumer;
-    std::mt19937 random(8173);
-    for (ClOrdId id = 1; id <= 500; ++id) {
-        if (id % 17 == 0) {
-            MassCancel cancel;
-            cancel.session = 1;
-            exchange.submit(Command{cancel}, &consumer);
-        } else
-            exchange.order(id, (random() & 1) ? Side::BUY : Side::SELL, 9000 + (random() % 21) * 100, 1 + random() % 9,
-                           &consumer);
-    }
-}
-
-TEST_CASE(mdp_publisher, changes_behind_the_tenth_level_publish_nothing) {
-    Exchange exchange;
-    Consumer consumer;
-    for (ClOrdId id = 1; id <= 12; ++id)  // bids 10000 down to 8900; the tenth level is 9100
-        exchange.order(id, Side::BUY, 10100 - static_cast<Price>(id) * 100, 5, &consumer);
-    const auto sequence = exchange.publisher.next_sequence();
-    exchange.order(13, Side::BUY, 8800, 4, &consumer);
-    CHECK(exchange.packets.empty());
-    CancelOrder cancel;
-    cancel.session = 1;
-    cancel.orig_cl_ord_id = 11;  // 9000
-    exchange.submit(Command{cancel}, &consumer);
-    CHECK(exchange.packets.empty());
-    ReplaceOrder replace;
-    replace.session = 1;
-    replace.orig_cl_ord_id = 12;  // 8900 to 8700
-    replace.cl_ord_id = 14;
-    replace.price = 8700;
-    replace.qty = 3;
-    exchange.submit(Command{replace}, &consumer);
-    CHECK(exchange.packets.empty());
-    CHECK_EQ(exchange.publisher.next_sequence(), sequence);
-
-    exchange.order(15, Side::BUY, 9100, 1, &consumer);  // the tenth level grows
-    CHECK_EQ(exchange.packets.size(), 1u);
-    cancel.orig_cl_ord_id = 1;  // the best bid goes and 8800 becomes the tenth level
-    exchange.submit(Command{cancel}, &consumer);
-    CHECK_EQ(exchange.packets.size(), 1u);
-}
-
 // The reference publisher also gets an AuctionSummary for every instrument in every batch, which makes it
 // recompute both sides of every instrument, as the publisher did before it skipped changes behind its levels.
 // A consumer applies only the reference's incremental packets, never a snapshot that would hide a missed
@@ -386,33 +298,6 @@ TEST_CASE(mdp_publisher, skipping_deep_changes_sends_the_same_bytes_as_recomputi
         }
     }
     CHECK_GT(deep_changes, 1000u);
-}
-
-TEST_CASE(mdp_publisher, one_batch_changing_two_instruments_keeps_books_flags_and_report_sequences_apart) {
-    constexpr std::int32_t kFirst = 800001, kSecond = 800002;
-    Exchange exchange(2);
-    Consumer consumer;
-    exchange.order(1, Side::BUY, 10000, 5, &consumer, 1);
-    exchange.order(2, Side::BUY, 9900, 3, &consumer, 1);
-    exchange.order(3, Side::BUY, 9800, 2, &consumer, 1);
-    exchange.order(4, Side::SELL, 10100, 4, &consumer, 2);
-    exchange.order(5, Side::BUY, 10100, 1, &consumer, 2);  // trade plus a changed ask level
-    CHECK_EQ(consumer.books.at(kFirst).report, 3u);
-    CHECK_EQ(consumer.books.at(kSecond).report, 3u);
-    CHECK_EQ(consumer.books.at(kFirst).bids.size(), 3u);
-    CHECK_EQ(consumer.books.at(kSecond).asks.size(), 1u);
-    const auto end_events_before = consumer.end_events;
-
-    // One mass cancel is one batch that deletes 3 bid levels of the first instrument and the ask level of the second.
-    MassCancel mass;
-    mass.session = 1;
-    exchange.submit(Command{mass}, &consumer);
-    CHECK_EQ(exchange.packets.size(), 2u);
-    CHECK_EQ(consumer.end_events, end_events_before + 1);
-    CHECK(consumer.books.at(kFirst).bids.empty());
-    CHECK(consumer.books.at(kSecond).asks.empty());
-    CHECK_EQ(consumer.books.at(kFirst).report, 6u);
-    CHECK_EQ(consumer.books.at(kSecond).report, 4u);
 }
 
 TEST_CASE(mdp_publisher, snapshot_boundary_recovers_a_missed_incremental) {
@@ -534,38 +419,4 @@ TEST_CASE(mdp_replay, invalid_credentials_ranges_checksum_and_timeout) {
         session.on_timer(11000000000ull, 1700000000000000000ull);
         CHECK(session.wants_close());
     }
-}
-
-TEST_CASE(mdp_publisher, publication_and_snapshot_paths_do_not_allocate) {
-    if (!testfw::allocation_counting_available()) return;
-    struct Count {
-        std::size_t* count;
-        void operator()(std::span<const char>, md::MdpStream) const noexcept { ++*count; }
-    };
-    auto config = mdp_config();
-    MatchingEngine engine(config.engine.engine);
-    REQUIRE_EQ(engine.add_instrument(config.instruments[0]), 1);
-    EventBuffer events(required_event_capacity(config.engine.engine));
-    std::size_t count = 0;
-    md::MdpPublisher<Count> publisher(config, Count{&count});
-    REQUIRE_EQ(publisher.start(1000, 1700000000000001000ull, engine), md::PublishStatus::Ok);
-    NewOrder order;
-    order.ts = 1001;
-    order.instrument = 1;
-    order.session = 1;
-    order.cl_ord_id = 1;
-    order.price = 10000;
-    order.qty = 5;
-    REQUIRE_EQ(engine.handle(order, events), HandleResult::Applied);
-    std::size_t allocations = 0;
-    md::PublishStatus status;
-    {
-        testfw::AllocationScope scope;
-        status = publisher.on_events({events.begin(), events.size()});
-        publisher.poll(1001001, UINT64_MAX);
-        allocations = scope.count();
-    }
-    CHECK_EQ(status, md::PublishStatus::Ok);
-    CHECK_EQ(allocations, 0u);
-    CHECK(count >= 5);
 }

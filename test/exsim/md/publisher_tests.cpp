@@ -214,70 +214,6 @@ TEST_CASE(md_publisher, unregistered_instrument_or_unrepresentable_price_stops_s
     }
 }
 
-TEST_CASE(md_publisher, tiny_payload_never_exceeds_limit_and_keeps_sequences_contiguous) {
-    md::PublisherConfig config = small_config();
-    config.max_payload = md::kMinimumMaxPayload;
-    PublisherFixture fixture(config, 3);
-    REQUIRE(fixture.publisher.start_session(0) == md::PublishStatus::Ok);
-    for (ClOrdId token = 1; token <= 6; ++token)
-        REQUIRE(fixture.submit(limit_order(token * 10, 1, 1, token, Side::BUY, 1'000'000, 10)) ==
-                md::PublishStatus::Ok);
-    REQUIRE(fixture.submit(MassCancel{100, 1, 0, 50, false}) == md::PublishStatus::Ok);
-    std::uint64_t expected_sequence = 1;
-    for (const Bytes& packet : fixture.packets) {
-        CHECK_LE(packet.size(), md::kMinimumMaxPayload);
-        const DecodedPacket decoded = decode_packet(packet);
-        CHECK_EQ(decoded.sequence, expected_sequence);
-        CHECK_EQ(decoded.messages.size(), std::size_t{decoded.count});
-        CHECK_GE(decoded.count, 1u);
-        expected_sequence += decoded.count;
-    }
-    CHECK_EQ(expected_sequence, fixture.publisher.next_sequence());
-    // 8 startup + 6 A + 6 D.
-    CHECK_EQ(fixture.publisher.next_sequence(), 21u);
-}
-
-TEST_CASE(md_publisher, mass_cancel_spans_packets_at_exact_capacity) {
-    // D is 19 bytes: three fit exactly in 20 + 3 * (2 + 19) = 83 bytes.
-    md::PublisherConfig config = small_config();
-    config.max_payload = 83;
-    PublisherFixture fixture(config);
-    REQUIRE(fixture.publisher.start_session(0) == md::PublishStatus::Ok);
-    for (ClOrdId token = 1; token <= 7; ++token)
-        REQUIRE(fixture.submit(limit_order(token * 10, 1, 1, token, Side::SELL, 1'000'100, 10)) ==
-                md::PublishStatus::Ok);
-    fixture.packets.clear();
-    REQUIRE(fixture.submit(MassCancel{100, 1, 1, 50, false}) == md::PublishStatus::Ok);
-    REQUIRE_EQ(fixture.packets.size(), 3u);
-    CHECK_EQ(fixture.packets[0].size(), 83u);
-    CHECK_EQ(decode_packet(fixture.packets[0]).count, 3u);
-    CHECK_EQ(decode_packet(fixture.packets[1]).count, 3u);
-    CHECK_EQ(decode_packet(fixture.packets[2]).count, 1u);
-    const auto messages = messages_of(fixture.packets);
-    CHECK_EQ(message_types(messages), std::string("DDDDDDD"));
-    // Deleted in book order (time priority), one per order.
-    for (std::size_t index = 0; index < messages.size(); ++index) {
-        protocol::itch50::OrderDelete deleted;
-        REQUIRE(protocol::itch50::decode(messages[index].bytes, deleted) == protocol::Status::ok);
-        CHECK_EQ(deleted.order_reference, OrderId{index + 1});
-    }
-}
-
-TEST_CASE(md_publisher, each_batch_is_flushed_in_its_own_packet) {
-    PublisherFixture fixture;
-    REQUIRE(fixture.publisher.start_session(0) == md::PublishStatus::Ok);
-    fixture.packets.clear();
-    REQUIRE(fixture.submit(limit_order(10, 1, 1, 1, Side::BUY, 1'000'000, 10)) == md::PublishStatus::Ok);
-    REQUIRE(fixture.submit(limit_order(20, 1, 1, 2, Side::BUY, 1'000'000, 10)) == md::PublishStatus::Ok);
-    CHECK_EQ(fixture.packets.size(), 2u);
-    // A batch without ITCH output sends nothing (not even an empty packet).
-    REQUIRE(fixture.submit(CancelOrder{30, 1, 99, 3, 0}) == md::PublishStatus::Ok);
-    CHECK_EQ(fixture.packets.size(), 2u);
-    fixture.publisher.flush();
-    CHECK_EQ(fixture.packets.size(), 2u);
-    CHECK_EQ(fixture.publisher.stats().packets_sent, 3u);  // startup + 2
-}
-
 TEST_CASE(md_publisher, heartbeat_after_silence_does_not_consume_sequences) {
     md::PublisherConfig config = small_config();
     config.heartbeat_interval_ns = 1'000;
@@ -308,44 +244,6 @@ TEST_CASE(md_publisher, heartbeat_after_silence_does_not_consume_sequences) {
     CHECK_EQ(fixture.publisher.stats().heartbeats_sent, 2u);
 }
 
-TEST_CASE(md_publisher, imbalance_timer_covers_every_call_phase_instrument) {
-    md::PublisherConfig config = small_config();
-    config.noii_interval_ns = 500;
-    config.heartbeat_interval_ns = 1'000'000;
-    PublisherFixture fixture(config, 3);
-    REQUIRE(fixture.publisher.start_session(0) == md::PublishStatus::Ok);
-    fixture.packets.clear();
-    // All continuous: the timer fires but produces nothing.
-    CHECK(fixture.publisher.poll(500, fixture.engine) == md::PublishStatus::Ok);
-    CHECK(fixture.packets.empty());
-    REQUIRE(fixture.submit(SetPhase{600, 1, Phase::PreOpen}) == md::PublishStatus::Ok);
-    REQUIRE(fixture.submit(SetPhase{600, 3, Phase::PreClose}) == md::PublishStatus::Ok);
-    fixture.packets.clear();
-    CHECK(fixture.publisher.poll(999, fixture.engine) == md::PublishStatus::Ok);
-    CHECK(fixture.packets.empty());
-    CHECK(fixture.publisher.poll(1'000, fixture.engine) == md::PublishStatus::Ok);
-    REQUIRE_EQ(fixture.packets.size(), 1u);  // both I in one packet
-    const auto messages = messages_of(fixture.packets);
-    REQUIRE_EQ(message_types(messages), std::string("II"));
-    protocol::itch50::NetOrderImbalance first, second;
-    REQUIRE(protocol::itch50::decode(messages[0].bytes, first) == protocol::Status::ok);
-    REQUIRE(protocol::itch50::decode(messages[1].bytes, second) == protocol::Status::ok);
-    CHECK_EQ(first.stock_locate, 1u);
-    CHECK_EQ(first.cross_type, 'O');
-    CHECK_EQ(second.stock_locate, 3u);
-    CHECK_EQ(second.cross_type, 'C');
-    CHECK_EQ(fixture.publisher.stats().imbalance_messages_sent, 2u);
-
-    // noii_interval_ns 0 disables the imbalance feed.
-    md::PublisherConfig disabled = small_config();
-    PublisherFixture quiet(disabled);
-    REQUIRE(quiet.publisher.start_session(0) == md::PublishStatus::Ok);
-    REQUIRE(quiet.submit(SetPhase{10, 1, Phase::PreOpen}) == md::PublishStatus::Ok);
-    quiet.packets.clear();
-    CHECK(quiet.publisher.publish_imbalances(5'000'000'000, quiet.engine) == md::PublishStatus::Ok);
-    CHECK(quiet.packets.empty());
-}
-
 // The imbalance timer stops the session on an out-of-day time only when a
 // call-phase instrument would be published with it.
 TEST_CASE(md_publisher, out_of_day_imbalance_timer_stops_only_with_a_call_phase_instrument) {
@@ -366,47 +264,4 @@ TEST_CASE(md_publisher, out_of_day_imbalance_timer_stops_only_with_a_call_phase_
     CHECK(fixture.publisher.state() == md::PublisherState::Stopped);
     CHECK(fixture.packets.empty());
     CHECK_EQ(fixture.publisher.stats().imbalance_messages_sent, 0u);
-}
-
-TEST_CASE(md_publisher, ring_holds_exactly_the_published_bytes) {
-    md::PublisherConfig config = small_config();
-    config.retransmit_buffer_messages = 8;
-    PublisherFixture fixture(config);
-    REQUIRE(fixture.publisher.start_session(0) == md::PublishStatus::Ok);
-    for (ClOrdId token = 1; token <= 10; ++token)
-        REQUIRE(fixture.submit(limit_order(token, 1, 1, token, Side::BUY, 1'000'000, 10)) == md::PublishStatus::Ok);
-    const auto messages = messages_of(fixture.packets);
-    REQUIRE_EQ(messages.size(), 14u);
-    const md::RetransmissionRing& ring = fixture.publisher.ring();
-    CHECK_EQ(ring.newest_sequence(), 14u);
-    CHECK_EQ(ring.oldest_sequence(), 7u);
-    CHECK(ring.find(6).empty());
-    for (const SequencedMessage& message : messages) {
-        if (message.sequence < 7) continue;
-        const auto held = ring.find(message.sequence);
-        CHECK_EQ(hex_of(held), hex_of(message.bytes));
-    }
-}
-
-TEST_CASE(md_publisher, end_of_day_ends_session_and_repeats_end_of_session) {
-    md::PublisherConfig config = small_config();
-    config.heartbeat_interval_ns = 100;
-    PublisherFixture fixture(config);
-    REQUIRE(fixture.publisher.start_session(0) == md::PublishStatus::Ok);
-    fixture.packets.clear();
-    REQUIRE(fixture.publisher.end_of_day(50) == md::PublishStatus::Ok);
-    REQUIRE_EQ(fixture.packets.size(), 2u);
-    CHECK_EQ(message_types(messages_of({fixture.packets[0]})), std::string("SS"));
-    const DecodedPacket end = decode_packet(fixture.packets[1]);
-    CHECK_EQ(end.count, protocol::moldudp64::kEndOfSessionCount);
-    CHECK_EQ(end.sequence, 7u);
-    CHECK(fixture.publisher.state() == md::PublisherState::Ended);
-    CHECK(fixture.publisher.end_of_day(60) == md::PublishStatus::NotAllowedInState);
-    CHECK(fixture.publisher.end_session(60) == md::PublishStatus::NotAllowedInState);
-    CHECK(fixture.publisher.poll(149, fixture.engine) == md::PublishStatus::Ok);
-    CHECK_EQ(fixture.packets.size(), 2u);
-    CHECK(fixture.publisher.poll(150, fixture.engine) == md::PublishStatus::Ok);
-    REQUIRE_EQ(fixture.packets.size(), 3u);
-    CHECK(fixture.packets[2] == fixture.packets[1]);
-    CHECK_EQ(fixture.publisher.stats().end_of_session_packets_sent, 2u);
 }

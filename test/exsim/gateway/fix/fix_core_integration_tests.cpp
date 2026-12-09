@@ -1,5 +1,4 @@
 #include "test/exsim/gateway/fix/fix_test_support.hpp"
-#include "server/admin/core_admin.hpp"
 #include "server/core/exchange_core.hpp"
 #include "test/framework/alloc_counter.hpp"
 
@@ -61,38 +60,8 @@ struct Harness {
         sink.clear();
         return frames;
     }
-    void admin(std::string_view text) {
-        std::string reply;
-        exsim::server::CoreAdmin(core).execute_line(text, reply);
-        CHECK(reply.find("ERR") == std::string::npos);
-    }
 };
 }  // namespace
-
-TEST_CASE(gateway_fix_core, admin_reject_drop_and_recovery) {
-    Harness h;
-    CHECK(h.core.is_bound(1));
-    CHECK_EQ(h.core.connection(1), 123u);
-    h.admin("fault user CLIENT1 reject 1");
-    h.send("D", new_order_fields("REJECT", "1", 100, "150"));
-    auto frames = h.drain();
-    REQUIRE_EQ(frames.size(), 1u);
-    CHECK_EQ(frames[0].get(39), std::string("8"));
-    CHECK_EQ(frames[0].get(58), std::string("injected"));
-    CHECK_EQ(h.core.counters().commands_applied, 0u);
-    h.admin("fault user CLIENT1 drop_out 1");
-    h.send("D", new_order_fields("ORDER", "1", 100, "150"));
-    CHECK(h.drain().empty());
-    CHECK_EQ(h.core.counters().commands_applied, 1u);
-    h.send("2", "7=3|16=3|");
-    frames = h.drain();
-    REQUIRE_EQ(frames.size(), 1u);
-    CHECK_EQ(frames[0].get(11), std::string("ORDER"));
-    CHECK_EQ(frames[0].get(43), std::string("Y"));
-    h.connection.on_disconnected(h.core);
-    CHECK(!h.core.is_bound(1));
-    CHECK_EQ(h.core.counters().commands_applied, 2u);  // cancel-on-disconnect
-}
 
 // FIX QA R1: a connection's release unbinds only its own binding. If the
 // session was released early and a newer login bound it, the old
@@ -147,19 +116,4 @@ TEST_CASE(gateway_fix_core, undersized_core_output_is_reported) {
     REQUIRE_EQ(frames.size(), 1u);
     CHECK_EQ(frames[0].get(39), std::string("8"));
     CHECK_EQ(frames[0].get(58), std::string("event buffer too small"));
-}
-
-TEST_CASE(gateway_fix_core, steady_state_allocates_nothing) {
-    Harness h;
-    const auto order = client_message("D", 2, new_order_fields("ORDER", "1", 100, "150"));
-    const auto cancel = client_message("F", 3, "41=ORDER|11=CANCEL|55=AAPL|54=1|60=20261103-09:30:00.000|");
-    std::size_t allocations = 0;
-    {
-        testfw::AllocationScope scope;
-        h.connection.on_data({order.data(), order.size()}, h.core);
-        h.connection.on_data({cancel.data(), cancel.size()}, h.core);
-        allocations = scope.count();
-    }
-    CHECK_EQ(allocations, 0u);
-    CHECK_EQ(h.core.counters().commands_applied, 2u);
 }

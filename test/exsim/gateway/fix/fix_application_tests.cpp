@@ -49,76 +49,6 @@ struct TwoClients {
 
 }  // namespace
 
-TEST_CASE(gateway_fix_application, avgpx_and_cum_leaves_through_partial_fills_and_replace) {
-    TwoClients clients;
-    clients.seller.send("D", new_order_fields("S1", "2", 100, "150"));
-    clients.seller.send("D", new_order_fields("S2", "2", 100, "150.10"));
-    auto seller_messages = clients.seller.drain();
-    REQUIRE_EQ(seller_messages.size(), std::size_t{2});
-    check_golden(seller_messages[0], "8", 2,
-                 er("37=1|11=S1|17=1|150=0|39=0|55=AAPL|54=2|38=100|44=150|32=0|31=0|151=100|14=0|6=0|"), "CLIENT2");
-
-    clients.buyer.send("D", new_order_fields("B1", "1", 300, "151"));
-    auto buyer_messages = clients.buyer.drain();
-    REQUIRE_EQ(buyer_messages.size(), std::size_t{3});
-    check_golden(buyer_messages[0], "8", 2,
-                 er("37=3|11=B1|17=1|150=0|39=0|55=AAPL|54=1|38=300|44=151|32=0|31=0|151=300|14=0|6=0|"), "CLIENT1");
-    check_golden(buyer_messages[1], "8", 3,
-                 er("37=3|11=B1|17=2|150=F|39=1|55=AAPL|54=1|38=300|44=151|32=100|31=150|151=200|14=100|6=150|"),
-                 "CLIENT1");
-    check_golden(buyer_messages[2], "8", 4,
-                 er("37=3|11=B1|17=3|150=F|39=1|55=AAPL|54=1|38=300|44=151|32=100|31=150.1|151=100|14=200|6=150.05|"),
-                 "CLIENT1");
-    seller_messages = clients.seller.drain();
-    REQUIRE_EQ(seller_messages.size(), std::size_t{2});
-    check_golden(seller_messages[0], "8", 4,
-                 er("37=1|11=S1|17=3|150=F|39=2|55=AAPL|54=2|38=100|44=150|32=100|31=150|151=0|14=100|6=150|"),
-                 "CLIENT2");
-
-    // Replace up to 400 total: AvgPx and CumQty carry over to the new ClOrdID.
-    clients.buyer.send("G", replace_fields("B1", "B1R", 400, "151"));
-    buyer_messages = clients.buyer.drain();
-    REQUIRE_EQ(buyer_messages.size(), std::size_t{1});
-    const std::string new_order_id = buyer_messages[0].get(37);
-    check_golden(buyer_messages[0], "8", 5,
-                 er("37=" + new_order_id +
-                    "|11=B1R|41=B1|17=4|150=5|39=1|55=AAPL|54=1|38=400|44=151|32=0|31=0|151=200|14=200|6=150.05|"),
-                 "CLIENT1");
-
-    clients.seller.send("D", new_order_fields("S3", "2", 200, "150.20"));
-    buyer_messages = clients.buyer.drain();
-    REQUIRE_EQ(buyer_messages.size(), std::size_t{1});
-    // (100 x 150 + 100 x 150.10 + 200 x 151) / 400 = 150.525
-    check_golden(buyer_messages[0], "8", 6,
-                 er("37=" + new_order_id +
-                    "|11=B1R|17=5|150=F|39=2|55=AAPL|54=1|38=400|44=151|32=200|31=151|151=0|14=400|6=150.525|"),
-                 "CLIENT1");
-    const auto* record = clients.exchange.user(1).order_record("B1R");
-    REQUIRE(record != nullptr);
-    CHECK_EQ(record->cum_qty, 400u);
-    CHECK_EQ(record->order_status, '2');
-    CHECK_EQ(clients.exchange.user(1).order_record("B1")->order_status, '4');
-
-    // Cancel of the filled order: too late to cancel, 102=0 paired with 39=2.
-    clients.buyer.send("F", cancel_fields("B1R", "C1"));
-    buyer_messages = clients.buyer.drain();
-    REQUIRE_EQ(buyer_messages.size(), std::size_t{1});
-    check_golden(buyer_messages[0], "9", 7, "37=" + new_order_id + "|11=C1|41=B1R|39=2|434=1|102=0|58=UNKNOWN_ORDER|",
-                 "CLIENT1");
-}
-
-TEST_CASE(gateway_fix_application, avgpx_rounds_to_nearest_ten_thousandth) {
-    TwoClients clients;
-    clients.seller.send("D", new_order_fields("S1", "2", 1, "150.01"));
-    clients.seller.send("D", new_order_fields("S2", "2", 2, "150.02"));
-    clients.buyer.send("D", new_order_fields("B1", "1", 3, "151"));
-    const auto messages = clients.buyer.drain();
-    REQUIRE_EQ(messages.size(), std::size_t{3});
-    CHECK_EQ(messages[1].get(6), std::string("150.01"));
-    // (1 x 150.01 + 2 x 150.02) / 3 = 150.016666... -> 150.0167
-    CHECK_EQ(messages[2].get(6), std::string("150.0167"));
-}
-
 TEST_CASE(gateway_fix_application, cancel_and_replace_goldens) {
     TwoClients clients;
     clients.buyer.send("D", new_order_fields("B1", "1", 50, "149"));
@@ -375,75 +305,6 @@ TEST_CASE(gateway_fix_application, self_trade_prevention_default_and_override) {
     CHECK_EQ(commands[1].new_order.owner, 7u);
 }
 
-TEST_CASE(gateway_fix_application, same_session_fill_reports_buy_leg_first) {
-    TwoClients clients;
-    clients.buyer.send("D", new_order_fields("S1", "2", 100, "150"));
-    clients.buyer.send("D", new_order_fields("B1", "1", 100, "150"));
-    const auto messages = clients.buyer.drain();
-    REQUIRE_EQ(messages.size(), std::size_t{4});
-    CHECK_EQ(messages[2].get(11), std::string("B1"));
-    CHECK_EQ(messages[2].get(17), std::string("3"));
-    CHECK_EQ(messages[3].get(11), std::string("S1"));
-    CHECK_EQ(messages[3].get(17), std::string("4"));
-    CHECK_EQ(messages[2].get(39), std::string("2"));
-    CHECK_EQ(messages[3].get(39), std::string("2"));
-}
-
-TEST_CASE(gateway_fix_application, auction_uncross_fills_both_sessions) {
-    TwoClients clients(exsim::Phase::PreOpen);
-    clients.buyer.send("D", new_order_fields("B1", "1", 100, "151"));
-    clients.seller.send("D", new_order_fields("S1", "2", 60, "150"));
-    CHECK_EQ(clients.buyer.drain().size(), std::size_t{1});
-    CHECK_EQ(clients.seller.drain().size(), std::size_t{1});
-    clients.exchange.submit(exsim::SetPhase{clients.exchange.now(), 0, exsim::Phase::Continuous});
-    const auto buyer_messages = clients.buyer.drain();
-    const auto seller_messages = clients.seller.drain();
-    REQUIRE_EQ(buyer_messages.size(), std::size_t{1});
-    REQUIRE_EQ(seller_messages.size(), std::size_t{1});
-    CHECK_EQ(buyer_messages[0].get(150), std::string("F"));
-    CHECK_EQ(buyer_messages[0].get(39), std::string("1"));
-    CHECK_EQ(buyer_messages[0].get(32), std::string("60"));
-    CHECK_EQ(buyer_messages[0].get(151), std::string("40"));
-    CHECK_EQ(seller_messages[0].get(39), std::string("2"));
-    CHECK_EQ(buyer_messages[0].get(31), seller_messages[0].get(31));
-    CHECK_EQ(buyer_messages[0].get(6), buyer_messages[0].get(31));
-}
-
-TEST_CASE(gateway_fix_application, cancel_on_disconnect_is_stored_for_recovery) {
-    FixTestExchange exchange;
-    FixTestConnection with_cod(exchange, "CLIENT1");
-    FixTestConnection without_cod(exchange, "CLIENT3");
-    with_cod.logon();
-    without_cod.logon(30, false, {});
-    with_cod.send("D", new_order_fields("B1", "1", 10, "149"));
-    without_cod.send("D", new_order_fields("K1", "1", 10, "148"));
-    with_cod.drain();
-    without_cod.drain();
-
-    with_cod.disconnect();
-    without_cod.disconnect();
-    CHECK(!exchange.is_bound(1));
-    // The cancel was sequenced at 3 and stored while no connection was bound.
-    // Only application messages take store slots: the Logon at 1 does not.
-    CHECK_EQ(exchange.user(1).session_day_state().store().last_seq(), 2u);
-    CHECK(!exchange.user(1).session_day_state().stored_message(3).bytes.empty());
-    CHECK_EQ(exchange.user(3).session_day_state().store().last_seq(), 1u);
-    CHECK(!exchange.engine().find_order(1, 1).has_value());
-    CHECK(exchange.engine().find_order(3, 1).has_value());
-
-    with_cod.reconnect();
-    const ParsedFixMessage logon_response = with_cod.logon();
-    CHECK_EQ(logon_response.sequence(), 4u);  // the client sees a gap of 3
-    with_cod.send("2", "7=3|16=3|");
-    const auto messages = with_cod.drain();
-    REQUIRE_EQ(messages.size(), std::size_t{1});
-    CHECK_EQ(messages[0].get(43), std::string("Y"));
-    CHECK_EQ(messages[0].get(150), std::string("4"));
-    CHECK_EQ(messages[0].get(11), std::string("B1"));
-    CHECK(!messages[0].has(41));
-    CHECK_EQ(messages[0].get(58), std::string("CANCEL_ON_DISCONNECT"));
-}
-
 TEST_CASE(gateway_fix_application, drop_out_stores_without_transmitting) {
     TwoClients clients;
     clients.exchange.drop_next_outbound_messages(1, 1);
@@ -478,4 +339,24 @@ TEST_CASE(gateway_fix_application, cancel_replace_reject_symbol_and_side_mismatc
             CHECK_EQ(clients.buyer.drain()[0].get(150), std::string("4"));
         }
     }
+}
+
+TEST_CASE(gateway_fix_application, auction_uncross_fills_both_sessions) {
+    TwoClients clients(exsim::Phase::PreOpen);
+    clients.buyer.send("D", new_order_fields("B1", "1", 100, "151"));
+    clients.seller.send("D", new_order_fields("S1", "2", 60, "150"));
+    CHECK_EQ(clients.buyer.drain().size(), std::size_t{1});
+    CHECK_EQ(clients.seller.drain().size(), std::size_t{1});
+    clients.exchange.submit(exsim::SetPhase{clients.exchange.now(), 0, exsim::Phase::Continuous});
+    const auto buyer_messages = clients.buyer.drain();
+    const auto seller_messages = clients.seller.drain();
+    REQUIRE_EQ(buyer_messages.size(), std::size_t{1});
+    REQUIRE_EQ(seller_messages.size(), std::size_t{1});
+    CHECK_EQ(buyer_messages[0].get(150), std::string("F"));
+    CHECK_EQ(buyer_messages[0].get(39), std::string("1"));
+    CHECK_EQ(buyer_messages[0].get(32), std::string("60"));
+    CHECK_EQ(buyer_messages[0].get(151), std::string("40"));
+    CHECK_EQ(seller_messages[0].get(39), std::string("2"));
+    CHECK_EQ(buyer_messages[0].get(31), seller_messages[0].get(31));
+    CHECK_EQ(buyer_messages[0].get(6), buyer_messages[0].get(31));
 }

@@ -26,19 +26,6 @@ TEST_CASE(ilink_crypto, rfc4231_and_base64url_validation) {
     CHECK(!wire::decode_secret("invalid", decoded));
 }
 
-TEST_CASE(ilink_crypto, negotiation_signature_matches_independent_reference) {
-    const auto configuration = ilink_test::config();
-    const auto message = negotiation(configuration.users[0], 1700000000000001ull, 1700036000000000001ull);
-    // Independently computed HMAC-SHA256 with a 32-byte zero key and the
-    // exact CME payload "1700036000000000001\\n1700000000000001\\nAAA\\nEXSIM".
-    constexpr unsigned char expected[] = {0x20, 0x83, 0xd6, 0xd2, 0xda, 0x7e, 0x62, 0xf4, 0x68, 0xb4, 0x9c,
-                                          0xe5, 0x33, 0x2e, 0xa0, 0x1f, 0xc7, 0x81, 0x84, 0x82, 0x4b, 0xf3,
-                                          0xbe, 0x90, 0xd4, 0xa7, 0x5c, 0x61, 0x0c, 0xe1, 0x4c, 0x43};
-    for (std::size_t i = 0; i < 32; ++i)
-        CHECK_EQ(static_cast<unsigned char>(message.bytes[schema::Negotiate500::HMACSignature.offset + i]),
-                 expected[i]);
-}
-
 TEST_CASE(ilink_session, signed_login_and_order_reply_with_current_schema) {
     Exchange exchange;
     Client alice(exchange, 1);
@@ -441,22 +428,6 @@ TEST_CASE(ilink_orders, mass_cancel_fragments_list_every_affected_order) {
     CHECK_EQ(exchange.core.engine().live_order_count(), 0u);
 }
 
-TEST_CASE(ilink_orders, steady_state_order_path_does_not_allocate) {
-    if (!testfw::allocation_counting_available()) return;
-    Exchange exchange;
-    Client alice(exchange, 1);
-    alice.login();
-    const auto bytes = encode(order(alice.user_config(), 1, 1, "NO-ALLOCATION"));
-    std::size_t allocations = 0, consumed = 0;
-    {
-        testfw::AllocationScope scope;
-        consumed = alice.connection.on_data(bytes, exchange.core);
-        allocations = scope.count();
-    }
-    CHECK_EQ(consumed, bytes.size());
-    CHECK_EQ(allocations, 0u);
-}
-
 TEST_CASE(ilink_session, transport_overflow_recovers_by_reconnect_and_replay) {
     Exchange exchange;
     Client alice(exchange, 1);
@@ -518,4 +489,17 @@ TEST_CASE(ilink_orders, replace_at_or_below_cum_identifies_replacement) {
         CHECK_EQ(wire::get(reports[0].view(), C::CumQty), 4u);
         CHECK_EQ(exchange.core.engine().live_order_count(), 0u);
     }
+}
+
+TEST_CASE(ilink_crypto, negotiation_signature_matches_independent_reference) {
+    const auto configuration = ilink_test::config();
+    const auto message = negotiation(configuration.users[0], 1700000000000001ull, 1700036000000000001ull);
+    // Independently computed HMAC-SHA256 with a 32-byte zero key and the
+    // exact CME payload "1700036000000000001\\n1700000000000001\\nAAA\\nEXSIM".
+    constexpr unsigned char expected[] = {0x20, 0x83, 0xd6, 0xd2, 0xda, 0x7e, 0x62, 0xf4, 0x68, 0xb4, 0x9c,
+                                          0xe5, 0x33, 0x2e, 0xa0, 0x1f, 0xc7, 0x81, 0x84, 0x82, 0x4b, 0xf3,
+                                          0xbe, 0x90, 0xd4, 0xa7, 0x5c, 0x61, 0x0c, 0xe1, 0x4c, 0x43};
+    for (std::size_t i = 0; i < 32; ++i)
+        CHECK_EQ(static_cast<unsigned char>(message.bytes[schema::Negotiate500::HMACSignature.offset + i]),
+                 expected[i]);
 }

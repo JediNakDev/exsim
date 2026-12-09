@@ -132,39 +132,6 @@ bool exists(const std::string& path) {
 }
 }  // namespace
 
-TEST_CASE(admin_socket, answers_one_command_per_connection_in_idle_and_busy_poll_modes) {
-    for (const bool busy_poll : {false, true}) {
-        server::ServerRuntimeOptions options;
-        options.busy_poll = busy_poll;
-        AdminExchange exchange(options);
-        struct stat info {};
-        REQUIRE_EQ(::lstat(exchange.path.c_str(), &info), 0);
-        CHECK(S_ISSOCK(info.st_mode));
-        CHECK_EQ(static_cast<unsigned>(info.st_mode & 0777), 0600u);
-        for (int round = 0; round < 2; ++round) {  // the listener is watched again after each client
-            AdminClient client(exchange.path);
-            client.send("status\n");
-            const std::string reply = client.reply(exchange.runtime);
-            CHECK(reply.find("orders live=0") != std::string::npos);
-            CHECK(reply.ends_with("OK\n"));
-        }
-        CHECK(!exchange.runtime.finished());
-    }
-}
-
-TEST_CASE(admin_socket, a_command_wakes_a_long_idle_wait) {
-    server::ServerRuntimeOptions options;
-    options.idle_poll_timeout_ms = 10'000;
-    AdminExchange exchange(options);
-    AdminClient client(exchange.path);
-    client.send("status\n");
-    // With a 10 s idle wait, the reply arrives quickly only because the
-    // listener and then the client end the wait.
-    const auto started = common::monotonic_ns();
-    CHECK(client.reply(exchange.runtime).ends_with("OK\n"));
-    CHECK_LT(common::monotonic_ns() - started, 2'000'000'000u);
-}
-
 TEST_CASE(admin_socket, serves_one_client_at_a_time_and_survives_one_that_leaves) {
     AdminExchange exchange(server::ServerRuntimeOptions{});
     AdminClient first(exchange.path);

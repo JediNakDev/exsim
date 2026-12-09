@@ -102,9 +102,7 @@ public:
     [[nodiscard]] char last_system_event() const noexcept { return last_system_event_; }  // ' ' if none
     [[nodiscard]] std::size_t max_instruments() const noexcept { return max_instruments_; }
 
-    [[nodiscard]] std::uint64_t applied_message_count() const noexcept { return applied_messages_; }
     [[nodiscard]] std::uint64_t rejected_message_count() const noexcept { return rejected_messages_; }
-    [[nodiscard]] BookUpdateStatus last_rejection() const noexcept { return last_rejection_; }
 
 private:
     static constexpr std::uint32_t kNoOrderSlot = 0xFFFFFFFFu;
@@ -168,9 +166,7 @@ private:
     exsim::util::FlatHashMap<std::uint32_t> order_slots_by_reference_;
     std::uint32_t free_order_slot_ = kNoOrderSlot;
     std::size_t live_orders_ = 0;
-    std::uint64_t applied_messages_ = 0;
     std::uint64_t rejected_messages_ = 0;
-    BookUpdateStatus last_rejection_ = BookUpdateStatus::Applied;
     char last_system_event_ = ' ';
 };
 

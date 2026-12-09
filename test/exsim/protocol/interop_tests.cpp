@@ -2,6 +2,27 @@
 #include <protocol/itch50.hpp>
 #include <protocol/ouch42.hpp>
 using exsim::protocol::Status;
+TEST_CASE(proto_binary, invalid_fields) {
+    char b[128];
+    exsim::protocol::ouch42::EnterOrder order, decoded;
+    order.price = -1;
+    CHECK_EQ(exsim::protocol::ouch42::encode(order, b, sizeof b), 0U);
+    order.price = exsim::Price(UINT32_MAX) + 1;
+    CHECK_EQ(exsim::protocol::ouch42::encode(order, b, sizeof b), 0U);
+    order.price = 0;
+    order.side = 'B';
+    REQUIRE_EQ(exsim::protocol::ouch42::encode(order, b, sizeof b), 49U);
+    b[15] = '?';
+    CHECK_EQ(exsim::protocol::ouch42::decode(b, 49, decoded), Status::invalid_field);
+    exsim::protocol::itch50::AddOrder add, read;
+    add.timestamp = 0x1000000000000ULL;
+    CHECK_EQ(exsim::protocol::itch50::encode(add, b, sizeof b), 0U);
+    add.timestamp = 0;
+    REQUIRE_EQ(exsim::protocol::itch50::encode(add, b, sizeof b), 36U);
+    b[19] = '?';
+    CHECK_EQ(exsim::protocol::itch50::decode(b, 36, read), Status::invalid_field);
+}
+
 TEST_CASE(proto_itch, add_order_golden) {
     namespace i = exsim::protocol::itch50;
     char b[128];
@@ -24,6 +45,7 @@ TEST_CASE(proto_itch, add_order_golden) {
     CHECK_EQ(static_cast<unsigned char>(b[34]), 0xed);
     CHECK_EQ(static_cast<unsigned char>(b[35]), 0x24);
 }
+
 TEST_CASE(proto_ouch, enter_golden) {
     namespace o = exsim::protocol::ouch42;
     o::EnterOrder m, d;
@@ -51,24 +73,4 @@ TEST_CASE(proto_ouch, enter_golden) {
     CHECK_EQ(b[48], 'R');
     CHECK_EQ(o::decode(b, 49, d), Status::ok);
     CHECK_EQ(d.minimum_quantity, m.minimum_quantity);
-}
-TEST_CASE(proto_binary, invalid_fields) {
-    char b[128];
-    exsim::protocol::ouch42::EnterOrder order, decoded;
-    order.price = -1;
-    CHECK_EQ(exsim::protocol::ouch42::encode(order, b, sizeof b), 0U);
-    order.price = exsim::Price(UINT32_MAX) + 1;
-    CHECK_EQ(exsim::protocol::ouch42::encode(order, b, sizeof b), 0U);
-    order.price = 0;
-    order.side = 'B';
-    REQUIRE_EQ(exsim::protocol::ouch42::encode(order, b, sizeof b), 49U);
-    b[15] = '?';
-    CHECK_EQ(exsim::protocol::ouch42::decode(b, 49, decoded), Status::invalid_field);
-    exsim::protocol::itch50::AddOrder add, read;
-    add.timestamp = 0x1000000000000ULL;
-    CHECK_EQ(exsim::protocol::itch50::encode(add, b, sizeof b), 0U);
-    add.timestamp = 0;
-    REQUIRE_EQ(exsim::protocol::itch50::encode(add, b, sizeof b), 36U);
-    b[19] = '?';
-    CHECK_EQ(exsim::protocol::itch50::decode(b, 36, read), Status::invalid_field);
 }
