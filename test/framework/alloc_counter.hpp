@@ -6,7 +6,7 @@
 // The replacement operators live in test/framework/alloc_counter.cpp, the
 // only translation unit in run_tests allowed to replace them.
 //
-//   if (!testfw::allocation_counting_available()) return;  // ASan/TSan builds
+//   if (!testfw::allocation_counting_available()) SKIP("this build cannot count allocations");
 //   testfw::AllocationScope scope;
 //   hot_path();
 //   CHECK_EQ(scope.count(), 0u);

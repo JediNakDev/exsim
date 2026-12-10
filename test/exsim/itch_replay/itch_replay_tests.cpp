@@ -18,9 +18,8 @@
 #include "benchmark/itch_replay/reference_book.hpp"
 #include "benchmark/itch_replay/synthetic.hpp"
 
-#include <protocol/itch50.hpp>
+#include "protocol/itch50.hpp"
 
-#include <iostream>
 #include <span>
 #include <vector>
 
@@ -59,7 +58,7 @@ itch50::AddOrder add(std::uint16_t locate, std::uint64_t reference, exsim::Side 
 
 }  // namespace
 
-TEST_CASE(itch_replay, replay_matches_reference) {
+TEST_CASE(replay_matches_reference) {
     constexpr std::size_t kMessages = 100'000;
     constexpr std::size_t kDiffEvery = 1;  // diff after every message
 
@@ -100,15 +99,12 @@ TEST_CASE(itch_replay, replay_matches_reference) {
     if (bid && ask) {
         REQUIRE(*bid < *ask && "engine reports crossed book");
     }
-
-    std::cout << "[itch] parsed=" << parsed << " adds=" << s.adds << " execs=" << s.executes << " cancels=" << s.cancels
-              << " deletes=" << s.deletes << " replaces=" << s.replaces << " unknown_ref=" << s.unknown_ref << " ";
 }
 
 // A NASDAQ file interleaves stocks and holds messages that do not change a
 // book; only the chosen stock's book messages reach the engine, under the
 // locate of the first R message that names it.
-TEST_CASE(itch_replay, file_replays_one_stock_with_executions) {
+TEST_CASE(file_replays_one_stock_with_executions) {
     std::vector<char> file;
     append_framed(file, itch50::SystemEvent{});
     append_framed(file, directory(1, "AAPL"));
@@ -148,7 +144,7 @@ TEST_CASE(itch_replay, file_replays_one_stock_with_executions) {
 
 // 'U' retires the old reference, so a replacement the engine refuses (here a
 // price above the $200 band) must not leave the old order in the book.
-TEST_CASE(itch_replay, replace_outside_the_band_retires_the_old_order) {
+TEST_CASE(replace_outside_the_band_retires_the_old_order) {
     std::vector<char> file;
     append_framed(file, add(1, 1, exsim::Side::BUY, 1'990'000, "AAPL"));
     itch50::OrderReplace replace;
@@ -169,7 +165,7 @@ TEST_CASE(itch_replay, replace_outside_the_band_retires_the_old_order) {
     CHECK(exsim::itch_replay::diff_books(replayer.engine(), replayer.instrument(), ref, /*depth=*/10).ok);
 }
 
-TEST_CASE(itch_replay, file_with_a_cut_or_empty_message_is_an_error) {
+TEST_CASE(file_with_a_cut_or_empty_message_is_an_error) {
     std::vector<char> file;
     append_framed(file, add(1, 1, exsim::Side::BUY, 10000, "AAPL"));
     const std::size_t first_message_end = file.size();

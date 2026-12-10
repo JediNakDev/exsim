@@ -1,7 +1,7 @@
 // Lot sizes, instrument rules and limits, post-only admission at capacity,
 // and the level quantity cap.
 
-#include <test/exsim/engine/engine_fixture.hpp>
+#include "test/exsim/engine/engine_fixture.hpp"
 
 #include <limits>
 #include <stdexcept>
@@ -25,7 +25,7 @@ void check_new_order_rejection(const EngineFixture& fixture, const NewOrder& com
 
 }  // namespace
 
-TEST_CASE(engine_validation, quantity_rules_with_lot_size) {
+TEST_CASE(quantity_rules_with_lot_size) {
     EngineFixture fixture;
     InstrumentConfig lots = small_instrument_config("LOTS");
     lots.lot_size = 5;
@@ -45,7 +45,7 @@ TEST_CASE(engine_validation, quantity_rules_with_lot_size) {
     }
 }
 
-TEST_CASE(engine_instruments, add_instrument_rejects_each_invalid_rule) {
+TEST_CASE(add_instrument_rejects_each_invalid_rule) {
     MatchingEngine engine(EngineConfig{8, 8});
     const InstrumentConfig valid = small_instrument_config("VALID");
     auto variant = [&](auto mutate) {
@@ -103,7 +103,7 @@ TEST_CASE(engine_instruments, add_instrument_rejects_each_invalid_rule) {
     CHECK(engine.instrument(3) == nullptr);
 }
 
-TEST_CASE(engine_instruments, max_instruments_limit_and_initial_phase) {
+TEST_CASE(max_instruments_limit_and_initial_phase) {
     MatchingEngine engine(EngineConfig{2, 8});
     CHECK_EQ(engine.add_instrument(small_instrument_config("A", Phase::PreOpen)), InstrumentId{1});
     CHECK_EQ(engine.add_instrument(small_instrument_config("B", Phase::Halted)), InstrumentId{2});
@@ -114,7 +114,7 @@ TEST_CASE(engine_instruments, max_instruments_limit_and_initial_phase) {
     CHECK(!engine.last_trade_price(1).has_value());
 }
 
-TEST_CASE(engine_admission, post_only_cross_beats_capacity) {
+TEST_CASE(post_only_cross_beats_capacity) {
     EngineFixture fixture(Phase::Continuous, 1, EngineConfig{4, 1});
     fixture.rest(limit_order(kAliceSession, 1, Side::SELL, 100, 10));
     NewOrder crossing = limit_order(kBobSession, 1, Side::BUY, 100, 10);
@@ -127,7 +127,7 @@ TEST_CASE(engine_admission, post_only_cross_beats_capacity) {
 }
 
 // The level check runs before matching, so a full-size order must fit a level.
-TEST_CASE(engine_instrument, refuses_an_order_cap_above_max_level_qty) {
+TEST_CASE(refuses_an_order_cap_above_max_level_qty) {
     MatchingEngine engine(EngineConfig{4, 64, 100});
     InstrumentConfig config = small_instrument_config("WIDE");
     config.max_order_qty = 101;
@@ -138,7 +138,7 @@ TEST_CASE(engine_instrument, refuses_an_order_cap_above_max_level_qty) {
 
 // A feed that publishes level totals in a narrow field sets max_level_qty; an
 // order that would rest past it is refused instead of reaching the feed.
-TEST_CASE(engine_capacity, rejects_an_order_that_would_rest_past_max_level_qty) {
+TEST_CASE(rejects_an_order_that_would_rest_past_max_level_qty) {
     EngineFixture fixture(Phase::Continuous, 1, EngineConfig{4, 64, 1000});
     auto check_replace_rejected = [&](ClOrdId token, ClOrdId orig, OrderId order_id) {
         const Event& event = fixture.only_event();

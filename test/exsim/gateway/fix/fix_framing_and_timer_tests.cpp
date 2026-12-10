@@ -19,7 +19,7 @@ std::string order(std::string_view client_order_id) {
 
 }  // namespace
 
-TEST_CASE(gateway_fix_framing, partial_frames_wait_for_more_bytes) {
+TEST_CASE(partial_frames_wait_for_more_bytes) {
     FixTestExchange exchange;
     FixTestConnection client(exchange, "CLIENT2");
     client.logon(30, false, {});
@@ -32,7 +32,7 @@ TEST_CASE(gateway_fix_framing, partial_frames_wait_for_more_bytes) {
     CHECK_EQ(engine_command_tokens(exchange, 2), (Tokens{"D:G2"}));
 }
 
-TEST_CASE(gateway_fix_timers, test_request_then_timeout_at_twice_the_interval) {
+TEST_CASE(test_request_then_timeout_at_twice_the_interval) {
     FixTestExchange exchange;
     FixTestConnection client(exchange, "CLIENT2");
     client.logon(10, false, {});
@@ -58,7 +58,7 @@ TEST_CASE(gateway_fix_timers, test_request_then_timeout_at_twice_the_interval) {
     CHECK(client.connection().wants_disconnect());
 }
 
-TEST_CASE(gateway_fix_timers, inbound_traffic_postpones_test_request) {
+TEST_CASE(inbound_traffic_postpones_test_request) {
     FixTestExchange exchange;
     FixTestConnection client(exchange, "CLIENT2");
     client.logon(10, false, {});
@@ -71,11 +71,26 @@ TEST_CASE(gateway_fix_timers, inbound_traffic_postpones_test_request) {
     CHECK(!client.connection().test_request_outstanding());
 }
 
-TEST_CASE(gateway_fix_timers, zero_heartbeat_interval_disables_heartbeats) {
+TEST_CASE(zero_heartbeat_interval_disables_heartbeats) {
     FixTestExchange exchange;
     FixTestConnection client(exchange, "CLIENT2");
     client.logon(0, false, {});
     client.tick(3600 * kSecond);
     CHECK(client.drain().empty());
+    CHECK(!client.connection().wants_disconnect());
+}
+
+// An early Heartbeat whose TestReqID answers the outstanding probe clears it.
+TEST_CASE(early_heartbeat_answering_the_probe_clears_it) {
+    FixTestExchange exchange;
+    FixTestConnection client(exchange, "CLIENT2");
+    client.logon(10, false, {});
+    client.tick(15 * fix::kNanosecondsPerSecond);
+    const auto messages = client.drain();
+    const ParsedFixMessage* probe = first_of_type(messages, "1");
+    REQUIRE(probe != nullptr);
+    client.send_at("0", client.next_sequence + 3, "112=" + probe->get(112) + "|");
+    CHECK(!client.connection().test_request_outstanding());
+    client.tick(5 * fix::kNanosecondsPerSecond);
     CHECK(!client.connection().wants_disconnect());
 }

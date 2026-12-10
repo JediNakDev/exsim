@@ -1,9 +1,9 @@
 // MarketDataPublisher heartbeats after a silence.
 
-#include <engine/matching_engine.hpp>
-#include <md/itch_publisher.hpp>
-#include <test/exsim/md/md_test_support.hpp>
-#include <test/framework/test.hpp>
+#include "engine/matching_engine.hpp"
+#include "md/itch_publisher.hpp"
+#include "test/exsim/md/md_test_support.hpp"
+#include "test/framework/test.hpp"
 
 using namespace exsim;
 using namespace exsim::mdtest;
@@ -39,7 +39,7 @@ struct PublisherFixture {
 
 }  // namespace
 
-TEST_CASE(md_publisher, heartbeat_after_silence_does_not_consume_sequences) {
+TEST_CASE(heartbeat_after_silence_does_not_consume_sequences) {
     md::PublisherConfig config = small_config();
     config.heartbeat_interval_ns = 1'000;
     PublisherFixture fixture(config);

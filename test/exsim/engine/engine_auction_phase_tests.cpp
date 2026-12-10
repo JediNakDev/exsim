@@ -1,7 +1,7 @@
 // MassCancel, SetPhase and end-of-day expiry, auction uncross and
 // indicative, and the rules for which commands each phase accepts.
 
-#include <test/exsim/engine/engine_fixture.hpp>
+#include "test/exsim/engine/engine_fixture.hpp"
 
 #include <limits>
 
@@ -29,7 +29,7 @@ UncrossOutcome open_auction(EngineFixture& fixture) {
 
 }  // namespace
 
-TEST_CASE(engine_auction, volume_tie_broken_by_smallest_imbalance_before_distance) {
+TEST_CASE(volume_tie_broken_by_smallest_imbalance_before_distance) {
     EngineFixture fixture(Phase::PreOpen);
     fixture.apply(limit_order(kAliceSession, 1, Side::BUY, 110, 10));
     fixture.apply(limit_order(kAliceSession, 2, Side::BUY, 100, 5));
@@ -43,7 +43,7 @@ TEST_CASE(engine_auction, volume_tie_broken_by_smallest_imbalance_before_distanc
     CHECK_EQ(outcome.matched_qty, std::uint64_t{10});
 }
 
-TEST_CASE(engine_auction, non_crossed_indicative_reports_total_side_imbalance) {
+TEST_CASE(non_crossed_indicative_reports_total_side_imbalance) {
     EngineFixture fixture(Phase::PreOpen);
     AuctionIndicative empty = fixture.engine.auction_indicative(1);
     CHECK(!empty.crossed);
@@ -72,7 +72,7 @@ TEST_CASE(engine_auction, non_crossed_indicative_reports_total_side_imbalance) {
     CHECK_EQ(fixture.events[1].fill.match_id, MatchId{1});
 }
 
-TEST_CASE(engine_mass_cancel, instrument_filter_disconnect_reason_and_every_phase) {
+TEST_CASE(instrument_filter_disconnect_reason_and_every_phase) {
     for (Phase phase : {Phase::Continuous, Phase::PreOpen, Phase::Halted, Phase::PreClose, Phase::Closed}) {
         EngineFixture fixture(Phase::PreOpen, 2);
         fixture.apply(with_tif(limit_order(kAliceSession, 1, Side::BUY, 100, 5, 1), TimeInForce::GTC));
@@ -100,7 +100,7 @@ TEST_CASE(engine_mass_cancel, instrument_filter_disconnect_reason_and_every_phas
 }
 
 // Prices sit below the reference (100), so the uncross takes the top of the crossed range.
-TEST_CASE(engine_auction, halted_cross_summary_ids_and_expiration) {
+TEST_CASE(halted_cross_summary_ids_and_expiration) {
     for (Phase target : {Phase::Continuous, Phase::Closed}) {
         EngineFixture fixture(Phase::PreOpen);
         fixture.rest(limit_order(kAliceSession, 1, Side::BUY, 50, 15));

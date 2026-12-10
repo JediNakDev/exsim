@@ -26,7 +26,7 @@ trading_day_end = 16:00
 
 }  // namespace
 
-TEST_CASE(server_core_time, admin_phase_outside_the_trading_day_reports_the_reason) {
+TEST_CASE(admin_phase_outside_the_trading_day_reports_the_reason) {
     RecordingHarness h(parse_test_config(kTradingDay));
     h.clock.day = kDayStart - kSecond;
     std::string reply;
@@ -35,7 +35,7 @@ TEST_CASE(server_core_time, admin_phase_outside_the_trading_day_reports_the_reas
     CHECK(h.core.engine().phase(kAapl) == Phase::Continuous);
 }
 
-TEST_CASE(server_core_time, timer_at_the_day_end_closes_everything_inside_the_day) {
+TEST_CASE(timer_at_the_day_end_closes_everything_inside_the_day) {
     RecordingHarness h(parse_test_config(kTradingDay));
     h.clock.day = kDayStart + kSecond;
     REQUIRE_EQ(h.core.submit(limit_order(1, 1, kAapl, Side::BUY, 1'000'000, 10)), SubmitResult::Applied);
@@ -65,7 +65,7 @@ TEST_CASE(server_core_time, timer_at_the_day_end_closes_everything_inside_the_da
     CHECK_EQ(h.core.counters().commands_after_shutdown, 1u);
 }
 
-TEST_CASE(server_core_time, submit_after_admin_shutdown_is_refused_and_not_journaled) {
+TEST_CASE(submit_after_admin_shutdown_is_refused_and_not_journaled) {
     RecordingHarness h(parse_test_config());
     h.clock.day = kDayStart + kSecond;
     REQUIRE_EQ(h.core.submit(limit_order(1, 1, kAapl, Side::BUY, 1'000'000, 10)), SubmitResult::Applied);

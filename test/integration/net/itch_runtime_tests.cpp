@@ -1,7 +1,10 @@
+// The ITCH feed over real UDP: failed sends are counted, successful sends and
+// a disabled feed are not.
+
 #include "server/runtime/itch_runtime.hpp"
 #include "test/framework/test.hpp"
 
-TEST_CASE(itch_runtime, counts_udp_send_failures_but_not_successes_or_disabled_feed) {
+TEST_CASE(counts_udp_send_failures_but_not_successes_or_disabled_feed) {
     using namespace exsim;
     server::ServerConfig config;
     std::string error;

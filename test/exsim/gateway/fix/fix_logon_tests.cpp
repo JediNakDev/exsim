@@ -1,13 +1,15 @@
-// FIX Logon acceptance and refusal, and the sequence checks on Logon.
+// FIX Logon acceptance and refusal, the sequence checks on Logon, Logout, and
+// how a connection releases its session.
 
 #include "test/exsim/gateway/fix/fix_test_support.hpp"
 
 #include <string>
+#include <vector>
 
 using namespace fix_test;
 using exsim::gateway::fix::FixConnectionPhase;
 
-TEST_CASE(gateway_fix_logon, accepted_logon_golden_response) {
+TEST_CASE(accepted_logon_golden_response) {
     FixTestExchange exchange;
     FixTestConnection connection(exchange, "CLIENT1");
     connection.send("A", "98=0|108=30|554=secret1|");
@@ -42,7 +44,7 @@ void check_logon_refused(FixTestExchange& exchange, std::string_view sender, std
 // A refused Logon gets no Logout. The session has no MsgSeqNum to give it, and
 // QuickFIX counts a Logout's MsgSeqNum, so a Logout with 34=1 made it reject the
 // next Logon reply (also 34=1) as "MsgSeqNum too low".
-TEST_CASE(gateway_fix_logon, refusals_close_without_reply) {
+TEST_CASE(refusals_close_without_reply) {
     FixTestExchange exchange;
     check_logon_refused(exchange, "CLIENT1", "98=0|108=30|554=wrong|");
     check_logon_refused(exchange, "CLIENT1", "98=0|108=30|");
@@ -60,7 +62,7 @@ TEST_CASE(gateway_fix_logon, refusals_close_without_reply) {
     CHECK_EQ(exchange.user(2).session_day_state().expected_inbound_seq(), 1u);
 }
 
-TEST_CASE(gateway_fix_logon, second_login_refused_while_first_is_bound) {
+TEST_CASE(second_login_refused_while_first_is_bound) {
     FixTestExchange exchange;
     FixTestConnection first(exchange, "CLIENT2");
     first.logon(30, false, {});
@@ -72,7 +74,7 @@ TEST_CASE(gateway_fix_logon, second_login_refused_while_first_is_bound) {
     CHECK_EQ(exchange.user(2).session_day_state().next_outbound_seq(), 2u);
 }
 
-TEST_CASE(gateway_fix_logon, relogon_with_low_sequence_is_logged_out) {
+TEST_CASE(relogon_with_low_sequence_is_logged_out) {
     FixTestExchange exchange;
     FixTestConnection connection(exchange, "CLIENT2");
     connection.logon(30, false, {});
@@ -87,7 +89,7 @@ TEST_CASE(gateway_fix_logon, relogon_with_low_sequence_is_logged_out) {
     CHECK(connection.connection().wants_disconnect());
 }
 
-TEST_CASE(gateway_fix_logon, logon_with_high_sequence_requests_resend) {
+TEST_CASE(logon_with_high_sequence_requests_resend) {
     FixTestExchange exchange;
     FixTestConnection connection(exchange, "CLIENT2");
     connection.send_at("A", 4, "98=0|108=30|");
@@ -103,4 +105,75 @@ TEST_CASE(gateway_fix_logon, logon_with_high_sequence_requests_resend) {
     connection.send_at("0", 5, "");
     CHECK_EQ(exchange.user(2).session_day_state().expected_inbound_seq(), 6u);
     CHECK(connection.drain().empty());
+}
+
+// The server can release a session before its connection is torn down, and a
+// newer login can bind it meanwhile. The old connection's late disconnect then
+// leaves the newer one bound, with its output and without cancel-on-disconnect.
+TEST_CASE(stale_connection_disconnect_keeps_the_newer_login) {
+    FixTestExchange exchange;
+    FixTestConnection stale(exchange, "CLIENT2");
+    stale.logon(30, false, {});
+    const auto cancels_on_disconnect = [&] {
+        std::size_t count = 0;
+        for (const auto& command : exchange.submitted_commands) {
+            count += command.type == exsim::CommandType::MassCancel && command.mass_cancel.session == 2 &&
+                     command.mass_cancel.cancel_on_disconnect;
+        }
+        return count;
+    };
+
+    exchange.unbind(2, stale.connection().connection_id());  // `disconnect` from the admin socket
+    REQUIRE(!exchange.is_bound(2));
+
+    FixTestConnection live(exchange, "CLIENT2");
+    live.next_sequence = stale.next_sequence;
+    live.logon(30, false, {});
+    REQUIRE(exchange.is_bound(2));
+    live.send("D", new_order_fields("LIVE1", "1", 100, "150"));
+    REQUIRE_EQ(message_types(live.drain()), (std::vector<std::string>{"8"}));
+    const std::size_t cancels_before = cancels_on_disconnect();
+
+    stale.disconnect();
+
+    CHECK(exchange.is_bound(2));
+    CHECK_EQ(cancels_on_disconnect(), cancels_before);
+    live.send("D", new_order_fields("LIVE2", "1", 100, "150"));
+    CHECK_EQ(message_types(live.drain()), (std::vector<std::string>{"8"}));
+    CHECK(exchange.user(2).session_day_state().has_sink());
+}
+
+// Restarting a bound connection releases its session, so the user can log on again.
+TEST_CASE(restarting_a_bound_connection_releases_its_session) {
+    FixTestExchange exchange;
+    FixTestConnection client(exchange, "CLIENT2");
+    client.logon(30, false, {});
+    TestByteSink other_sink;
+    client.connection().start(other_sink, 77, exchange);
+    CHECK(!exchange.is_bound(2));
+}
+
+// A Logout that arrives while ours is outstanding is not answered again.
+TEST_CASE(logout_reply_is_not_doubled) {
+    FixTestExchange exchange;
+    FixTestConnection client(exchange, "CLIENT2");
+    client.logon(30, false, {});
+    REQUIRE(client.connection().begin_logout("bye", exchange));
+    REQUIRE_EQ(message_types(client.drain()), (std::vector<std::string>{"5"}));
+    client.send("5", "");
+    CHECK(client.drain().empty());
+    CHECK(client.connection().wants_disconnect());
+}
+
+// A client that sends Logon again on a live session is logged out with the
+// reason and disconnected.
+TEST_CASE(second_logon_on_a_live_session_is_logged_out) {
+    FixTestExchange exchange;
+    FixTestConnection client(exchange, "CLIENT2");
+    client.logon(30, false, {});
+    client.send("A", "98=0|108=30|");
+    const auto messages = client.drain();
+    REQUIRE_EQ(message_types(messages), (std::vector<std::string>{"5"}));
+    CHECK_EQ(messages.front().get(58), std::string("unexpected Logon"));
+    CHECK(client.connection().wants_disconnect());
 }

@@ -1,12 +1,12 @@
 // End of session and Logout between the gateway and the test OuchClient.
 
-#include "ouch_test_harness.hpp"
+#include "test/exsim/gateway/ouch/ouch_test_harness.hpp"
 
 using namespace exsim;
 using namespace exsim::gateway::ouch;
 using namespace exsim::gateway::ouch::testing;
 
-TEST_CASE(gateway_ouch_client, end_of_session_and_logout) {
+TEST_CASE(end_of_session_and_logout) {
     TestExchange exchange;
     RecordingHandler handler;
     ClientLink<RecordingHandler> link(exchange, handler);

@@ -1,6 +1,6 @@
 // The admin socket on a real ServerRuntime: replies, the reactor wakeup, one
 // client at a time, and the socket file. Process-level checks (signals, the
-// ready line, nc-style clients) are in test/integration/exsim_exchanged_test.py.
+// ready line, nc-style clients) are in test/integration/exsim_exchanged_tests.py.
 
 #include "server/admin/admin_socket.hpp"
 #include "server/runtime/server_runtime.hpp"
@@ -111,7 +111,7 @@ bool exists(const std::string& path) {
 }
 }  // namespace
 
-TEST_CASE(admin_socket, serves_one_client_at_a_time_and_survives_one_that_leaves) {
+TEST_CASE(serves_one_client_at_a_time_and_survives_one_that_leaves) {
     AdminExchange exchange;
     AdminClient first(exchange.path);
     first.send("sta");
@@ -132,7 +132,7 @@ TEST_CASE(admin_socket, serves_one_client_at_a_time_and_survives_one_that_leaves
     CHECK(next.reply(exchange.runtime).ends_with("OK\n"));
 }
 
-TEST_CASE(admin_socket, refuses_a_taken_path_and_removes_only_its_own_file) {
+TEST_CASE(refuses_a_taken_path_and_removes_only_its_own_file) {
     TemporaryDirectory directory;
     const std::string regular = (directory.path / "regular").string();
     std::ofstream(regular) << "keep";

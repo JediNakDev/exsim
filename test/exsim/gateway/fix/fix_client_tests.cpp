@@ -58,7 +58,7 @@ struct ConnectedClient {
 
 }  // namespace
 
-TEST_CASE(gateway_fix_client, typed_callbacks_for_every_application_message) {
+TEST_CASE(typed_callbacks_for_every_application_message) {
     ConnectedClient connected;
     auto& client = connected.wire.client();
     const auto now = connected.exchange.fix_time();
@@ -76,7 +76,7 @@ TEST_CASE(gateway_fix_client, typed_callbacks_for_every_application_message) {
     CHECK_EQ(engine_command_tokens(connected.exchange, 1), (Strings{"D:B1", "G:B1R", "D:B2", "q:MC1"}));
 }
 
-TEST_CASE(gateway_fix_client, client_recovers_dropped_exchange_messages) {
+TEST_CASE(client_recovers_dropped_exchange_messages) {
     ConnectedClient connected;
     auto& client = connected.wire.client();
     connected.exchange.drop_next_outbound_messages(1, 1);
@@ -92,7 +92,7 @@ TEST_CASE(gateway_fix_client, client_recovers_dropped_exchange_messages) {
     CHECK(!client.resend_request_outstanding());
 }
 
-TEST_CASE(gateway_fix_client, reconnect_continues_sequences_and_recovers) {
+TEST_CASE(reconnect_continues_sequences_and_recovers) {
     ConnectedClient connected;
     auto& client = connected.wire.client();
     CHECK(client.send_new_order_single(make_new_order_single("B1", exsim::Side::BUY, 100, 150 * kDollar),

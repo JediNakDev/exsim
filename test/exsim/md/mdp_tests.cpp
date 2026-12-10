@@ -1,3 +1,7 @@
+// MDP 3.0 publisher: incremental and snapshot feeds, recovery across a
+// snapshot boundary, the TCP replay ring with the exact original packets, and
+// replay login, fragmentation and logout.
+
 #include "md/mdp_publisher.hpp"
 #include "md/mdp_replay_session.hpp"
 #include "test/exsim/support/command_gen.hpp"
@@ -228,7 +232,7 @@ std::string request(std::string_view type, std::string_view fields = {}, bool co
 // update, and checks them against the engine, so a rule that also kept the reference from recomputing still
 // fails. Both must send the same bytes, snapshots included, while the books run deeper than the published
 // levels: ten for odd seeds, three for even ones.
-TEST_CASE(mdp_publisher, skipping_deep_changes_sends_the_same_bytes_as_recomputing_every_batch) {
+TEST_CASE(skipping_deep_changes_sends_the_same_bytes_as_recomputing_every_batch) {
     const server::journal::JournalSetup setup = testsupport::fuzz_setup(false, 2);
     server::ServerConfig config = mdp_config();
     config.engine.engine = setup.engine;
@@ -300,7 +304,7 @@ TEST_CASE(mdp_publisher, skipping_deep_changes_sends_the_same_bytes_as_recomputi
     CHECK_GT(deep_changes, 1000u);
 }
 
-TEST_CASE(mdp_publisher, snapshot_boundary_recovers_a_missed_incremental) {
+TEST_CASE(snapshot_boundary_recovers_a_missed_incremental) {
     Exchange exchange;
     Consumer consumer;
     exchange.order(1, Side::BUY, 10000, 4);  // lost by the consumer
@@ -324,7 +328,7 @@ TEST_CASE(mdp_publisher, snapshot_boundary_recovers_a_missed_incremental) {
     exchange.order(3, Side::BUY, 11000, 3, &consumer);
 }
 
-TEST_CASE(mdp_replay, ring_eviction_and_exact_original_packets) {
+TEST_CASE(ring_eviction_and_exact_original_packets) {
     md::MdpReplayRing ring(2, 32);
     const std::array<char, 3> bytes{1, 2, 3};
     CHECK(!ring.append(2, bytes));
@@ -338,7 +342,7 @@ TEST_CASE(mdp_replay, ring_eviction_and_exact_original_packets) {
     CHECK_EQ(ring.get(3)[2], 3);
 }
 
-TEST_CASE(mdp_replay, compact_login_fragmentation_replay_and_logout) {
+TEST_CASE(compact_login_fragmentation_replay_and_logout) {
     Exchange exchange;
     std::vector<char> bytes(65536);
     std::size_t used = 0;

@@ -1,11 +1,14 @@
+// FIX 4.4 codec: fields built and parsed, decimals and timestamps at their
+// limits, streamed frames, and exact buffer capacity.
+
 #include "test/exsim/protocol/fix44_decode.hpp"
-#include "fix44_reader.hpp"
-#include "../../framework/test.hpp"
-#include <protocol/fix44.hpp>
+#include "test/exsim/protocol/fix44_reader.hpp"
+#include "test/framework/test.hpp"
+#include "protocol/fix44.hpp"
 #include <random>
 using namespace exsim::protocol::fix44;
 
-TEST_CASE(proto_fix, builder_raw_fields_match_the_same_fields_built_one_by_one) {
+TEST_CASE(builder_raw_fields_match_the_same_fields_built_one_by_one) {
     char raw[128], expected[128];
     Builder builder(raw);
     REQUIRE(builder.field(35, '8'));
@@ -31,7 +34,7 @@ TEST_CASE(proto_fix, builder_raw_fields_match_the_same_fields_built_one_by_one) 
     CHECK_EQ(tight.finish(), 0u);
 }
 
-TEST_CASE(proto_fix, decimal_boundaries) {
+TEST_CASE(decimal_boundaries) {
     exsim::Price p{};
     CHECK(parse_price("0.0001", p));
     CHECK_EQ(p, 1);
@@ -56,7 +59,7 @@ TEST_CASE(proto_fix, decimal_boundaries) {
         CHECK_EQ(value, p);
     }
 }
-TEST_CASE(proto_fix, timestamps) {
+TEST_CASE(timestamps) {
     char b[21];
     std::uint64_t ns;
     CHECK_EQ(format_timestamp(0, b, sizeof b), 21U);
@@ -70,7 +73,7 @@ TEST_CASE(proto_fix, timestamps) {
     CHECK(parse_timestamp("19700101-23:59:59", ns));
     CHECK_EQ(ns, 86399000000000ULL);
 }
-TEST_CASE(proto_fix, build_parse_and_stream) {
+TEST_CASE(build_parse_and_stream) {
     char b[1024], scratch[1024];
     Header h{"SENDER", "TARGET", 42, 0};
     Parser<> p;
@@ -110,7 +113,7 @@ TEST_CASE(proto_fix, build_parse_and_stream) {
         CHECK_EQ(std::string_view(msg.data(), msg.size()), std::string_view(b, n));
     }
 }
-TEST_CASE(proto_fix, exact_capacity_and_pipeline) {
+TEST_CASE(exact_capacity_and_pipeline) {
     char buffer[512], exact[512], scratch[512];
     Header header{"S", "T", 1, 0};
     Heartbeat m;

@@ -1,7 +1,7 @@
 // Outbound mapping: engine events to OUCH 4.2 sequenced messages, byte for
 // byte, and the order lifecycle scenarios.
 
-#include "ouch_test_harness.hpp"
+#include "test/exsim/gateway/ouch/ouch_test_harness.hpp"
 
 using namespace exsim;
 using namespace exsim::gateway::ouch;
@@ -119,7 +119,7 @@ struct AliceAndBob {
 
 }  // namespace
 
-TEST_CASE(gateway_ouch_outbound, order_accepted_echoes_sell_short_side_and_post_only_display) {
+TEST_CASE(order_accepted_echoes_sell_short_side_and_post_only_display) {
     AliceAndBob fixture;
     fixture.alice.send_message(enter_order("SHORT1", 'T', 50, "MSFT", kHundredDollars, 99999, 'P'));
     const std::vector<std::string> frames = fixture.alice.take_frames();
@@ -134,7 +134,7 @@ TEST_CASE(gateway_ouch_outbound, order_accepted_echoes_sell_short_side_and_post_
     CHECK(frames[0] == order_accepted_golden(expected));
 }
 
-TEST_CASE(gateway_ouch_outbound, engine_rejects_map_to_order_rejected_reasons) {
+TEST_CASE(engine_rejects_map_to_order_rejected_reasons) {
     AliceAndBob fixture;
     TestExchange& exchange = fixture.exchange;
     RawSession& alice = fixture.alice;
@@ -180,7 +180,7 @@ TEST_CASE(gateway_ouch_outbound, engine_rejects_map_to_order_rejected_reasons) {
     CHECK_EQ(alice.take_types(), "A");
 }
 
-TEST_CASE(gateway_ouch_outbound, self_trade_prevention_cancels_the_resting_order) {
+TEST_CASE(self_trade_prevention_cancels_the_resting_order) {
     TestExchange exchange;
     RawSession alice(exchange);
     RawSession dave(exchange);  // same owner as alice, STP CancelResting
@@ -200,7 +200,7 @@ TEST_CASE(gateway_ouch_outbound, self_trade_prevention_cancels_the_resting_order
     CHECK_EQ(dave_order->leaves_qty, Quantity{100});
 }
 
-TEST_CASE(gateway_ouch_outbound, auction_fills_carry_cross_liquidity_flags) {
+TEST_CASE(auction_fills_carry_cross_liquidity_flags) {
     AliceAndBob fixture;
     TestExchange& exchange = fixture.exchange;
     RawSession& alice = fixture.alice;
@@ -241,7 +241,7 @@ TEST_CASE(gateway_ouch_outbound, auction_fills_carry_cross_liquidity_flags) {
     CHECK_EQ(decode_ouch<ouch42::OrderExecuted>(bob_frames[0]).liquidity, 'C');
 }
 
-TEST_CASE(gateway_ouch_outbound, uncross_after_a_halt_is_flagged_h_per_instrument) {
+TEST_CASE(uncross_after_a_halt_is_flagged_h_per_instrument) {
     AliceAndBob fixture;
     TestExchange& exchange = fixture.exchange;
     RawSession& alice = fixture.alice;
@@ -268,7 +268,7 @@ TEST_CASE(gateway_ouch_outbound, uncross_after_a_halt_is_flagged_h_per_instrumen
     CHECK_EQ(sequenced_types(bob.take_frames()), "EE");
 }
 
-TEST_CASE(gateway_ouch_outbound, mass_cancel_reports_user_cancels) {
+TEST_CASE(mass_cancel_reports_user_cancels) {
     AliceAndBob fixture;
     fixture.alice.send_message(enter_order("BID1", 'B', 100, "AAPL", kHundredDollars));
     fixture.alice.send_message(enter_order("BID2", 'B', 200, "MSFT", kHundredDollars));
@@ -282,7 +282,7 @@ TEST_CASE(gateway_ouch_outbound, mass_cancel_reports_user_cancels) {
     CHECK(frames[1] == order_canceled_golden(kNineThirty, "BID2", 200, 'U'));
 }
 
-TEST_CASE(gateway_ouch_outbound, order_accepted_golden) {
+TEST_CASE(order_accepted_golden) {
     AliceAndBob fixture;
     fixture.exchange.advance(11);
     fixture.alice.send_message(enter_order("BUY1", 'B', 300, "AAPL", kHundredDollars, 99998));
@@ -298,7 +298,7 @@ TEST_CASE(gateway_ouch_outbound, order_accepted_golden) {
     CHECK(fixture.bob.take_frames().empty());
 }
 
-TEST_CASE(gateway_ouch_outbound, order_canceled_golden) {
+TEST_CASE(order_canceled_golden) {
     AliceAndBob fixture;
     fixture.alice.send_message(enter_order("BID1", 'B', 100, "AAPL", kHundredDollars));
     fixture.alice.take_frames();
@@ -310,7 +310,7 @@ TEST_CASE(gateway_ouch_outbound, order_canceled_golden) {
     CHECK(!fixture.exchange.find_live_order(1, padded_token("BID1")).has_value());
 }
 
-TEST_CASE(gateway_ouch_outbound, order_replaced_golden) {
+TEST_CASE(order_replaced_golden) {
     AliceAndBob fixture;
     fixture.alice.send_message(enter_order("BID1", 'B', 100, "AAPL", kHundredDollars));
     fixture.alice.take_frames();
@@ -333,7 +333,7 @@ TEST_CASE(gateway_ouch_outbound, order_replaced_golden) {
     CHECK_EQ(order->leaves_qty, Quantity{150});
 }
 
-TEST_CASE(gateway_ouch_outbound, order_executed_golden_for_both_counterparties) {
+TEST_CASE(order_executed_golden_for_both_counterparties) {
     AliceAndBob fixture;
     fixture.bob.send_message(enter_order("ASK1", 'S', 100, "AAPL", kHundredDollars));
     CHECK_EQ(fixture.bob.take_types(), "A");
@@ -351,7 +351,7 @@ TEST_CASE(gateway_ouch_outbound, order_executed_golden_for_both_counterparties) 
     CHECK(bob_frames[0] == order_executed_golden(fill_time, "ASK1", 60, kHundredDollars, 'A', 1));
 }
 
-TEST_CASE(gateway_ouch_outbound, end_of_day_system_event_golden) {
+TEST_CASE(end_of_day_system_event_golden) {
     AliceAndBob fixture;
     fixture.exchange.advance(42);
     fixture.exchange.user_state(1).append_end_of_day_event(fixture.exchange.now(), fixture.exchange);

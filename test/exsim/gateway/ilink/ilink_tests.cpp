@@ -1,9 +1,14 @@
-#include "ilink_test_support.hpp"
+// iLink 3 gateway on a real ExchangeCore: signed Negotiate and Establish,
+// orders, replaces, cancels and mass cancels, rejects, sequence gaps,
+// retransmission across reconnects and UUIDs, keepalive, store and transport
+// overflow, and the end-of-day Terminate.
+
+#include "test/exsim/gateway/ilink/ilink_test_support.hpp"
 #include "test/framework/alloc_counter.hpp"
 
 using namespace ilink_test;
 
-TEST_CASE(ilink_crypto, rfc4231_and_base64url_validation) {
+TEST_CASE(rfc4231_and_base64url_validation) {
     const std::array<char, 20> key = [] {
         std::array<char, 20> result{};
         result.fill(0x0b);
@@ -26,7 +31,7 @@ TEST_CASE(ilink_crypto, rfc4231_and_base64url_validation) {
     CHECK(!wire::decode_secret("invalid", decoded));
 }
 
-TEST_CASE(ilink_session, signed_login_and_order_reply_with_current_schema) {
+TEST_CASE(signed_login_and_order_reply_with_current_schema) {
     Exchange exchange;
     Client alice(exchange, 1);
     alice.login();
@@ -44,7 +49,7 @@ TEST_CASE(ilink_session, signed_login_and_order_reply_with_current_schema) {
     CHECK_EQ(exchange.core.engine().live_order_count(), 1u);
 }
 
-TEST_CASE(ilink_session, invalid_hmac_uuid_and_second_connection_rejected) {
+TEST_CASE(invalid_hmac_uuid_and_second_connection_rejected) {
     Exchange exchange;
     {
         Client bad(exchange, 1, 100);
@@ -66,7 +71,7 @@ TEST_CASE(ilink_session, invalid_hmac_uuid_and_second_connection_rejected) {
     CHECK_EQ(alice.connection.bound_session(), 1);
 }
 
-TEST_CASE(ilink_session, tcp_fragmentation_coalescing_and_wrong_schema) {
+TEST_CASE(tcp_fragmentation_coalescing_and_wrong_schema) {
     Exchange exchange;
     Client alice(exchange, 1);
     const auto request = encode(negotiation(alice.user_config(), alice.uuid, exchange.auth_time()));
@@ -89,7 +94,7 @@ TEST_CASE(ilink_session, tcp_fragmentation_coalescing_and_wrong_schema) {
     CHECK_EQ(frames(alice.memory)[0].id(), 507);
 }
 
-TEST_CASE(ilink_orders, matching_partial_fill_and_mdp_trade_identifier) {
+TEST_CASE(matching_partial_fill_and_mdp_trade_identifier) {
     Exchange exchange;
     Client alice(exchange, 1), bob(exchange, 2);
     alice.login();
@@ -115,7 +120,7 @@ TEST_CASE(ilink_orders, matching_partial_fill_and_mdp_trade_identifier) {
     CHECK_EQ(wire::get(contra, schema::ExecutionReportTradeOutright525::AggressorIndicator), 1);
 }
 
-TEST_CASE(ilink_orders, replace_cancel_mass_cancel_and_ownership) {
+TEST_CASE(replace_cancel_mass_cancel_and_ownership) {
     Exchange exchange;
     Client alice(exchange, 1), bob(exchange, 2);
     alice.login();
@@ -175,7 +180,7 @@ TEST_CASE(ilink_orders, replace_cancel_mass_cancel_and_ownership) {
     CHECK_EQ(affected.count, 2);
 }
 
-TEST_CASE(ilink_orders, invalid_fields_party_precision_and_duplicate_requests) {
+TEST_CASE(invalid_fields_party_precision_and_duplicate_requests) {
     Exchange exchange;
     Client alice(exchange, 1);
     alice.login();
@@ -205,7 +210,7 @@ TEST_CASE(ilink_orders, invalid_fields_party_precision_and_duplicate_requests) {
     REQUIRE_EQ(frames(alice.memory)[0].id(), 521);
 }
 
-TEST_CASE(ilink_orders, engine_rejection_and_fak_elimination) {
+TEST_CASE(engine_rejection_and_fak_elimination) {
     Exchange exchange;
     Client alice(exchange, 1);
     alice.login();
@@ -223,7 +228,7 @@ TEST_CASE(ilink_orders, engine_rejection_and_fak_elimination) {
     CHECK_EQ(exchange.core.engine().live_order_count(), 0u);
 }
 
-TEST_CASE(ilink_session, gaps_not_applied_sequence_reset_and_duplicate_prevention) {
+TEST_CASE(gaps_not_applied_sequence_reset_and_duplicate_prevention) {
     Exchange exchange;
     Client alice(exchange, 1);
     alice.login();
@@ -250,7 +255,7 @@ TEST_CASE(ilink_session, gaps_not_applied_sequence_reset_and_duplicate_preventio
     CHECK_EQ(exchange.core.engine().live_order_count(), 1u);
 }
 
-TEST_CASE(ilink_session, reconnect_replays_passive_fills_and_previous_uuid) {
+TEST_CASE(reconnect_replays_passive_fills_and_previous_uuid) {
     Exchange exchange;
     Client alice(exchange, 1), bob(exchange, 2);
     alice.login();
@@ -295,7 +300,7 @@ TEST_CASE(ilink_session, reconnect_replays_passive_fills_and_previous_uuid) {
     CHECK_EQ(frames(next.memory)[0].id(), 510);
 }
 
-TEST_CASE(ilink_session, cancel_on_disconnect_store_overflow_and_keepalive) {
+TEST_CASE(cancel_on_disconnect_store_overflow_and_keepalive) {
     auto config = ilink_test::config();
     config.users[0].cancel_on_disconnect = true;
     config.engine.store_messages_per_session = 2;
@@ -326,7 +331,7 @@ TEST_CASE(ilink_session, cancel_on_disconnect_store_overflow_and_keepalive) {
 
 // A full history store refuses Establish on its UUID; a new UUID restarts
 // history, keeps the full one retransmittable and reports later fills.
-TEST_CASE(ilink_session, store_overflow_recovers_by_negotiating_a_new_uuid) {
+TEST_CASE(store_overflow_recovers_by_negotiating_a_new_uuid) {
     auto config = ilink_test::config();
     config.engine.store_messages_per_session = 2;
     Exchange exchange(config);
@@ -383,7 +388,7 @@ TEST_CASE(ilink_session, store_overflow_recovers_by_negotiating_a_new_uuid) {
     CHECK_EQ(wire::get(fill[0].view(), schema::ExecutionReportTradeOutright525::UUID), next.uuid);
 }
 
-TEST_CASE(ilink_orders, mass_cancel_fragments_list_every_affected_order) {
+TEST_CASE(mass_cancel_fragments_list_every_affected_order) {
     Exchange exchange;
     Client alice(exchange, 1);
     alice.login();
@@ -413,7 +418,7 @@ TEST_CASE(ilink_orders, mass_cancel_fragments_list_every_affected_order) {
     CHECK_EQ(exchange.core.engine().live_order_count(), 0u);
 }
 
-TEST_CASE(ilink_session, transport_overflow_recovers_by_reconnect_and_replay) {
+TEST_CASE(transport_overflow_recovers_by_reconnect_and_replay) {
     Exchange exchange;
     Client alice(exchange, 1);
     alice.login();
@@ -441,7 +446,7 @@ TEST_CASE(ilink_session, transport_overflow_recovers_by_reconnect_and_replay) {
     CHECK_EQ(frames(resumed.memory)[0].id(), 522);
 }
 
-TEST_CASE(ilink_orders, replace_at_or_below_cum_identifies_replacement) {
+TEST_CASE(replace_at_or_below_cum_identifies_replacement) {
     for (const auto quantity : {3u, 4u}) {
         Exchange exchange;
         Client alice(exchange, 1), bob(exchange, 2);
@@ -476,7 +481,7 @@ TEST_CASE(ilink_orders, replace_at_or_below_cum_identifies_replacement) {
     }
 }
 
-TEST_CASE(ilink_crypto, negotiation_signature_matches_independent_reference) {
+TEST_CASE(negotiation_signature_matches_independent_reference) {
     const auto configuration = ilink_test::config();
     const auto message = negotiation(configuration.users[0], 1700000000000001ull, 1700036000000000001ull);
     // Independently computed HMAC-SHA256 with a 32-byte zero key and the
@@ -487,4 +492,80 @@ TEST_CASE(ilink_crypto, negotiation_signature_matches_independent_reference) {
     for (std::size_t i = 0; i < 32; ++i)
         CHECK_EQ(static_cast<unsigned char>(message.bytes[schema::Negotiate500::HMACSignature.offset + i]),
                  expected[i]);
+}
+
+// At the end of the trading day an established session gets Terminate with
+// the reason, and the connection closes.
+TEST_CASE(shutdown_terminates_an_established_session) {
+    Exchange exchange;
+    Client alice(exchange, 1);
+    alice.login();
+    alice.memory.clear();
+    alice.connection.shutdown(exchange.core);
+    const auto sent = frames(alice.memory);
+    REQUIRE_EQ(sent.size(), 1u);
+    REQUIRE_EQ(sent[0].id(), 507);
+    CHECK_EQ(wire::get(sent[0].view(), schema::Terminate507::Reason), "end of day");
+    CHECK_EQ(wire::get(sent[0].view(), schema::Terminate507::UUID), alice.uuid);
+    CHECK(alice.connection.wants_close());
+}
+
+// A retransmission marks every business reply PossRetransFlag=1, whatever its
+// template: modify, cancel, cancel reject and order reject included.
+TEST_CASE(retransmitted_replies_carry_poss_retrans_flag) {
+    Exchange exchange;
+    Client alice(exchange, 1);
+    alice.login();
+    alice.send(order(alice.user_config(), 1, 1, "BUY"));
+    const auto accepted = frames(alice.memory);
+    const auto id = wire::get(accepted[0].view(), schema::ExecutionReportNew522::OrderID);
+    using R = schema::OrderCancelReplaceRequest515;
+    wire::Root<R> replace;
+    request_fields(replace, alice.user_config(), 2, 2);
+    replace.set(R::OrderID, id);
+    replace.set(R::ClOrdID, "REPLACED");
+    replace.set(R::SecurityID, 800001);
+    replace.set(R::Side, 1);
+    replace.set(R::Price, 149000000000ll);
+    replace.set(R::OrderQty, 12);
+    replace.set(R::OrdType, '2');
+    replace.set(R::TimeInForce, 0);
+    replace.set(R::OFMOverride, 0);
+    alice.send(replace);
+    const auto replaced = frames(alice.memory);
+    REQUIRE_EQ(replaced.size(), 2u);
+    using C = schema::OrderCancelRequest516;
+    wire::Root<C> cancel;
+    request_fields(cancel, alice.user_config(), 3, 3);
+    cancel.set(C::OrderID, wire::get(replaced[1].view(), schema::ExecutionReportModify531::OrderID));
+    cancel.set(C::ClOrdID, "REPLACED");
+    cancel.set(C::SecurityID, 800001);
+    cancel.set(C::Side, 1);
+    alice.send(cancel);
+    request_fields(cancel, alice.user_config(), 4, 4);
+    alice.send(cancel);  // the order is gone
+    alice.send(order(alice.user_config(), 5, 5, "OFF-TICK", 1, 10, 150005000000ll));
+    const auto live = frames(alice.memory);
+    std::string ids;
+    for (const auto& frame : live) ids += std::to_string(frame.id()) + " ";
+    REQUIRE_EQ(ids, std::string("522 531 534 535 523 "));
+
+    alice.memory.clear();
+    using T = schema::RetransmitRequest508;
+    wire::Root<T> request;
+    request.set(T::UUID, alice.uuid);
+    request.set(T::LastUUID, UINT64_MAX);
+    request.set(T::FromSeqNo, 1);
+    request.set(T::MsgCount, 5);
+    request.set(T::RequestTimestamp, exchange.clock.realtime_ns());
+    alice.send(request);
+    const auto replayed = frames(alice.memory);
+    REQUIRE_EQ(replayed.size(), 6u);
+    CHECK_EQ(replayed[0].id(), 509);
+    CHECK_EQ(wire::get(replayed[1].view(), schema::ExecutionReportNew522::PossRetransFlag), 1);
+    CHECK_EQ(wire::get(replayed[2].view(), schema::ExecutionReportModify531::PossRetransFlag), 1);
+    CHECK_EQ(wire::get(replayed[3].view(), schema::ExecutionReportCancel534::PossRetransFlag), 1);
+    CHECK_EQ(wire::get(replayed[4].view(), schema::OrderCancelReject535::PossRetransFlag), 1);
+    CHECK_EQ(wire::get(replayed[5].view(), schema::ExecutionReportReject523::PossRetransFlag), 1);
+    CHECK_EQ(wire::get(live[1].view(), schema::ExecutionReportModify531::PossRetransFlag), 0);
 }

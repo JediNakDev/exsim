@@ -1,8 +1,10 @@
-#include "../../framework/test.hpp"
+// OUCH 4.2 golden bytes: every inbound and outbound message.
+
+#include "test/framework/test.hpp"
 #include "test/exsim/protocol/ouch42_client_codec.hpp"
 #include "test/exsim/protocol/golden_bytes.hpp"
 using namespace exsim::protocol::ouch42;
-TEST_CASE(proto_ouch42_golden, EnterOrder) {
+TEST_CASE(enter_order) {
     std::mt19937 rng(123);
     char gold[49];
     EnterOrder m;
@@ -28,7 +30,7 @@ TEST_CASE(proto_ouch42_golden, EnterOrder) {
         check_reencode(m, gold);
     }
 }
-TEST_CASE(proto_ouch42_golden, ReplaceOrder) {
+TEST_CASE(replace_order) {
     std::mt19937 rng(123);
     char gold[47];
     ReplaceOrder m;
@@ -48,7 +50,7 @@ TEST_CASE(proto_ouch42_golden, ReplaceOrder) {
         check_reencode(m, gold);
     }
 }
-TEST_CASE(proto_ouch42_golden, CancelOrder) {
+TEST_CASE(cancel_order) {
     std::mt19937 rng(123);
     char gold[19];
     CancelOrder m;
@@ -62,7 +64,7 @@ TEST_CASE(proto_ouch42_golden, CancelOrder) {
         check_reencode(m, gold);
     }
 }
-TEST_CASE(proto_ouch42_golden, ModifyOrder) {
+TEST_CASE(modify_order) {
     std::mt19937 rng(123);
     char gold[20];
     ModifyOrder m;
@@ -78,7 +80,7 @@ TEST_CASE(proto_ouch42_golden, ModifyOrder) {
         check_reencode(m, gold);
     }
 }
-TEST_CASE(proto_ouch42_golden, SystemEvent) {
+TEST_CASE(system_event) {
     std::mt19937 rng(123);
     char gold[10];
     SystemEvent m;
@@ -93,7 +95,7 @@ TEST_CASE(proto_ouch42_golden, SystemEvent) {
         check_reencode(m, gold);
     }
 }
-TEST_CASE(proto_ouch42_golden, OrderAccepted) {
+TEST_CASE(order_accepted) {
     std::mt19937 rng(123);
     char gold[66];
     OrderAccepted m;
@@ -123,7 +125,7 @@ TEST_CASE(proto_ouch42_golden, OrderAccepted) {
         check_reencode(m, gold);
     }
 }
-TEST_CASE(proto_ouch42_golden, OrderCanceled) {
+TEST_CASE(order_canceled) {
     std::mt19937 rng(123);
     char gold[28];
     OrderCanceled m;
@@ -139,7 +141,7 @@ TEST_CASE(proto_ouch42_golden, OrderCanceled) {
         check_reencode(m, gold);
     }
 }
-TEST_CASE(proto_ouch42_golden, OrderExecuted) {
+TEST_CASE(order_executed) {
     std::mt19937 rng(123);
     char gold[40];
     OrderExecuted m;
@@ -157,7 +159,7 @@ TEST_CASE(proto_ouch42_golden, OrderExecuted) {
         check_reencode(m, gold);
     }
 }
-TEST_CASE(proto_ouch42_golden, OrderRejected) {
+TEST_CASE(order_rejected) {
     std::mt19937 rng(123);
     char gold[24];
     OrderRejected m;
@@ -172,7 +174,7 @@ TEST_CASE(proto_ouch42_golden, OrderRejected) {
         check_reencode(m, gold);
     }
 }
-TEST_CASE(proto_ouch42_golden, CancelPending) {
+TEST_CASE(cancel_pending) {
     std::mt19937 rng(123);
     char gold[23];
     CancelPending m;
@@ -186,7 +188,7 @@ TEST_CASE(proto_ouch42_golden, CancelPending) {
         check_reencode(m, gold);
     }
 }
-TEST_CASE(proto_ouch42_golden, CancelReject) {
+TEST_CASE(cancel_reject) {
     std::mt19937 rng(123);
     char gold[23];
     CancelReject m;
@@ -200,7 +202,7 @@ TEST_CASE(proto_ouch42_golden, CancelReject) {
         check_reencode(m, gold);
     }
 }
-TEST_CASE(proto_ouch42_golden, OrderModified) {
+TEST_CASE(order_modified) {
     std::mt19937 rng(123);
     char gold[28];
     OrderModified m;
@@ -217,7 +219,7 @@ TEST_CASE(proto_ouch42_golden, OrderModified) {
         check_reencode(m, gold);
     }
 }
-TEST_CASE(proto_ouch42_golden, OrderReplaced) {
+TEST_CASE(order_replaced) {
     std::mt19937 rng(123);
     char gold[80];
     OrderReplaced m;

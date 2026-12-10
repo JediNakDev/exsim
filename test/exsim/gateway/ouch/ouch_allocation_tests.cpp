@@ -2,8 +2,8 @@
 // after setup: thousands of orders, executions, replaces, cancels, rejects,
 // heartbeats and a full replay inside testfw::AllocationScope.
 
-#include "ouch_test_harness.hpp"
-#include "../../../framework/alloc_counter.hpp"
+#include "test/exsim/gateway/ouch/ouch_test_harness.hpp"
+#include "test/framework/alloc_counter.hpp"
 
 using namespace exsim;
 using namespace exsim::gateway::ouch;
@@ -78,7 +78,7 @@ ouch42::EnterOrder order_with_token(const std::array<char, 14>& token, char side
 
 }  // namespace
 
-TEST_CASE(gateway_ouch_allocation, steady_state_conversation_and_replay_do_not_allocate) {
+TEST_CASE(steady_state_conversation_and_replay_do_not_allocate) {
     TestExchangeConfig config = TestExchangeConfig::standard();
     config.limits.max_tokens = 32768;
     config.limits.store_messages = 131072;

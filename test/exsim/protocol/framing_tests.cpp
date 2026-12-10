@@ -1,6 +1,10 @@
-#include "moldudp64_reader.hpp"
-#include "../../framework/test.hpp"
-#include <protocol/moldudp64.hpp>
+// Binary framing: big-endian loads and stores at their limits, SoupBinTCP and
+// MoldUDP64 frames split across chunks, typed messages, and randomized packets
+// decoded back.
+
+#include "test/exsim/protocol/moldudp64_reader.hpp"
+#include "test/framework/test.hpp"
+#include "protocol/moldudp64.hpp"
 #include "test/exsim/protocol/soupbintcp_client_codec.hpp"
 #include <random>
 #include <type_traits>
@@ -9,7 +13,7 @@ static_assert(std::is_same_v<std::underlying_type_t<Status>, std::uint8_t>);
 namespace soup = exsim::protocol::soupbintcp;
 namespace mold = exsim::protocol::moldudp64;
 namespace wire = exsim::protocol::wire;
-TEST_CASE(proto_wire, extremes) {
+TEST_CASE(extremes) {
     char b[32];
     wire::store64(b, UINT64_MAX);
     CHECK_EQ(wire::load64(b), UINT64_MAX);
@@ -32,7 +36,7 @@ TEST_CASE(proto_wire, extremes) {
     CHECK(!wire::numeric("12X", v));
     CHECK(!wire::numeric(b, 1, 10));
 }
-TEST_CASE(proto_soup, every_packet_and_chunks) {
+TEST_CASE(every_packet_and_chunks) {
     std::mt19937 rng(42);
     for (char type : std::string_view("US+ROHZJ")) {
         for (unsigned run = 0; run < 100; ++run) {
@@ -65,7 +69,7 @@ TEST_CASE(proto_soup, every_packet_and_chunks) {
         }
     }
 }
-TEST_CASE(proto_soup, typed_and_pipeline) {
+TEST_CASE(typed_and_pipeline) {
     char b[128], scratch[128];
     soup::ClientHeartbeat hb, decoded;
     CHECK_EQ(soup::encode(hb, b, sizeof b), 3U);
@@ -91,7 +95,7 @@ TEST_CASE(proto_soup, typed_and_pipeline) {
     CHECK_EQ(small.feed(too_large, consumed, packet), Status::full);
 }
 
-TEST_CASE(proto_mold, randomized_packets) {
+TEST_CASE(randomized_packets) {
     std::mt19937 rng(7);
     char b[1400];
     char message[100];

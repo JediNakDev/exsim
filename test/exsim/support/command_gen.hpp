@@ -1,7 +1,7 @@
 #ifndef EXSIM_TESTS_COMMAND_GEN_HPP
 #define EXSIM_TESTS_COMMAND_GEN_HPP
-#include <server/journal/journal.hpp>
-#include <test/exsim/engine/live_orders.hpp>
+#include "server/journal/journal.hpp"
+#include "test/exsim/engine/live_orders.hpp"
 #include <random>
 namespace exsim::testsupport {
 struct CommandWeights {

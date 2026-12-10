@@ -112,8 +112,8 @@ struct Workload {
 
 }  // namespace
 
-TEST_CASE(server_core_allocation, steady_state_allocates_nothing) {
-    if (!testfw::allocation_counting_available()) return;  // ASan/TSan builds
+TEST_CASE(steady_state_allocates_nothing) {
+    if (!testfw::allocation_counting_available()) SKIP("this build cannot count allocations");
     const std::string journal_path = temp_journal_path("allocation");
     const ServerConfig config =
         parse_test_config(std::string{} + "\n[journal]\npath = " + journal_path + "\nflush_interval_ms = 100\n");

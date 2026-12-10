@@ -49,10 +49,8 @@ std::string_view token(char (&buffer)[24], char prefix, unsigned number) {
 
 }  // namespace
 
-TEST_CASE(gateway_fix_allocation, steady_state_trading_and_recovery_do_not_allocate) {
-    if (!testfw::allocation_counting_available()) {
-        return;  // sanitizer builds keep their own allocator
-    }
+TEST_CASE(steady_state_trading_and_recovery_do_not_allocate) {
+    if (!testfw::allocation_counting_available()) SKIP("this build cannot count allocations");
     FixTestExchange exchange;
     exchange.record_history = false;
     CountingHandler trader_handler;

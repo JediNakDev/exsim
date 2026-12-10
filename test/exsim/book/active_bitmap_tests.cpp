@@ -1,5 +1,8 @@
+// ActiveBitmap: set and clear, and the next and previous set-bit searches
+// across every summary layer, checked against a linear scan.
+
 #include "test/framework/test.hpp"
-#include <book/active_bitmap.hpp>
+#include "book/active_bitmap.hpp"
 
 #include <cstddef>
 #include <optional>
@@ -27,7 +30,7 @@ std::optional<std::size_t> naive_at_or_below(const std::vector<bool>& bits, std:
 
 }  // namespace
 
-TEST_CASE(active_bitmap, searches_cross_every_summary_layer) {
+TEST_CASE(searches_cross_every_summary_layer) {
     // 64^3 + 5 bits: four layers, the last word of each layer partly used.
     constexpr std::size_t kSize = 64 * 64 * 64 + 5;
     ActiveBitmap bitmap(kSize);
@@ -49,7 +52,7 @@ TEST_CASE(active_bitmap, searches_cross_every_summary_layer) {
     CHECK_EQ(bitmap.find_at_or_above(4).value(), kSize - 1);
 }
 
-TEST_CASE(active_bitmap, out_of_range_starts_find_nothing) {
+TEST_CASE(out_of_range_starts_find_nothing) {
     ActiveBitmap bitmap(130);
     bitmap.set(0);
     bitmap.set(129);
@@ -59,7 +62,7 @@ TEST_CASE(active_bitmap, out_of_range_starts_find_nothing) {
     CHECK_EQ(bitmap.find_at_or_below(129).value(), 129u);
 }
 
-TEST_CASE(active_bitmap, repeated_set_and_clear_change_nothing) {
+TEST_CASE(repeated_set_and_clear_change_nothing) {
     ActiveBitmap bitmap(70);
     bitmap.set(5);
     bitmap.set(5);
@@ -72,7 +75,7 @@ TEST_CASE(active_bitmap, repeated_set_and_clear_change_nothing) {
     CHECK(!bitmap.find_at_or_below(68).has_value());
 }
 
-TEST_CASE(active_bitmap, randomized_searches_match_a_linear_scan) {
+TEST_CASE(randomized_searches_match_a_linear_scan) {
     for (const std::size_t size : {std::size_t{1}, std::size_t{63}, std::size_t{64}, std::size_t{65}, std::size_t{4096},
                                    std::size_t{4097}, std::size_t{20000}}) {
         ActiveBitmap bitmap(size);

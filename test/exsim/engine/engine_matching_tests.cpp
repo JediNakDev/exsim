@@ -1,7 +1,7 @@
 // NewOrder acceptance, the FOK pre-check, resting, continuous matching with
 // STP, disposition of the remainder, and the events each NewOrder emits.
 
-#include <test/exsim/engine/engine_fixture.hpp>
+#include "test/exsim/engine/engine_fixture.hpp"
 
 using namespace engine_fixture;
 
@@ -15,7 +15,7 @@ std::vector<EventType> event_types(const EventBuffer& events) {
 
 }  // namespace
 
-TEST_CASE(engine_matching, accepted_and_rested_echo_every_field) {
+TEST_CASE(accepted_and_rested_echo_every_field) {
     EngineFixture fixture;
     NewOrder command = with_owner(limit_order(kAliceSession, 42, Side::SELL, 130, 25), kAliceFirm, StpMode::CancelBoth);
     command.tif = TimeInForce::GTC;
@@ -60,7 +60,7 @@ TEST_CASE(engine_matching, accepted_and_rested_echo_every_field) {
     CHECK_EQ(stored->cum_qty, Quantity{0});
 }
 
-TEST_CASE(engine_order_types, fok_exact_liquidity_fills_completely) {
+TEST_CASE(fok_exact_liquidity_fills_completely) {
     EngineFixture fixture;
     fixture.rest(limit_order(kAliceSession, 1, Side::SELL, 100, 10));
     fixture.rest(limit_order(kAliceSession, 2, Side::SELL, 110, 10));
@@ -70,7 +70,7 @@ TEST_CASE(engine_order_types, fok_exact_liquidity_fills_completely) {
     CHECK_EQ(fixture.engine.live_order_count(), std::size_t{0});
 }
 
-TEST_CASE(engine_order_types, fok_market_order_uses_the_whole_opposite_side) {
+TEST_CASE(fok_market_order_uses_the_whole_opposite_side) {
     EngineFixture fixture;
     fixture.rest(limit_order(kAliceSession, 1, Side::BUY, 100, 10));
     fixture.rest(limit_order(kAliceSession, 2, Side::BUY, 10, 10));
@@ -87,7 +87,7 @@ TEST_CASE(engine_order_types, fok_market_order_uses_the_whole_opposite_side) {
 }
 
 // FOK pre-check: CancelResting skips self-matches while counting.
-TEST_CASE(engine_order_types, fok_cancel_resting_skips_own_liquidity) {
+TEST_CASE(fok_cancel_resting_skips_own_liquidity) {
     EngineFixture fixture;
     const OrderId own = fixture.rest(with_owner(limit_order(kAliceSession, 1, Side::SELL, 100, 50), kAliceFirm));
     const OrderId other = fixture.rest(with_owner(limit_order(kBobSession, 1, Side::SELL, 100, 10), kBobFirm));
@@ -127,7 +127,7 @@ TEST_CASE(engine_order_types, fok_cancel_resting_skips_own_liquidity) {
     CHECK_EQ(fixture.engine.live_order_count(), std::size_t{0});
 }
 
-TEST_CASE(engine_matching, ioc_remainder_is_canceled) {
+TEST_CASE(ioc_remainder_is_canceled) {
     EngineFixture fixture;
     fixture.apply(limit_order(kBobSession, 1, Side::SELL, 110, 3));
     NewOrder ioc = with_tif(limit_order(kAliceSession, 7, Side::BUY, 120, 10), TimeInForce::IOC);

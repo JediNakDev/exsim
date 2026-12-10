@@ -1,3 +1,5 @@
+// MDP 3.0 SBE: MDIncrementalRefreshBook46 from schema 13 matches golden bytes.
+
 #include "protocol/mdp3.hpp"
 #include "test/exsim/protocol/mdp3_decode.hpp"
 #include "test/framework/test.hpp"
@@ -8,7 +10,7 @@ namespace mdp = exsim::protocol::mdp3;
 namespace cme = exsim::protocol::cme;
 using exsim::protocol::Status;
 
-TEST_CASE(proto_mdp3, book46_schema13_golden) {
+TEST_CASE(book46_schema13_golden) {
     mdp::BookEntry entry;
     entry.price = 100000000000ll;
     entry.quantity = 10;

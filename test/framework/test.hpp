@@ -3,12 +3,14 @@
 
 // Minimal self-registering test framework (no external dependencies).
 //
-//   TEST_CASE(suite, name) { CHECK(x); CHECK_EQ(a, b); REQUIRE(ptr); }
+//   TEST_CASE(name) { CHECK(x); CHECK_EQ(a, b); REQUIRE(ptr); }
 //
-// CHECK* records a failure and continues; REQUIRE* records and aborts the
-// current test case. Test binaries are run by test/main.cpp, which accepts a
-// substring filter: `run_tests matching` runs every test whose
-// "suite.name" contains "matching".
+// A test's suite is its file's path below test/exsim/ or test/integration/,
+// without "_tests.cpp", so test/exsim/engine/engine_matching_tests.cpp holds
+// "engine/engine_matching.<name>". CHECK* records a failure and continues;
+// REQUIRE* and FAIL record and end the test; SKIP ends it as skipped. Test
+// binaries are run by test/main.cpp, which accepts a substring filter:
+// `unit_tests matching` runs every test whose "suite.name" contains "matching".
 
 #include <cstdint>
 #include <sstream>
@@ -22,19 +24,13 @@ namespace testfw {
 
 using TestFn = void (*)();
 
-struct TestCase {
-    const char* suite;
-    const char* name;
-    TestFn fn;
-};
-
-std::vector<TestCase>& registry();
-
-struct Registrar {
-    Registrar(const char* suite, const char* name, TestFn fn) { registry().push_back({suite, name, fn}); }
-};
+// Registers a test; the suite comes from `file`.
+bool register_test(const char* file, const char* name, TestFn fn);
 
 struct AbortTest {};
+struct SkipTest {
+    std::string reason;
+};
 
 void report_failure(const char* file, int line, const std::string& message);
 
@@ -67,11 +63,11 @@ std::string show(const T& v) {
 #define TESTFW_CONCAT_(a, b) a##b
 #define TESTFW_CONCAT(a, b) TESTFW_CONCAT_(a, b)
 
-#define TEST_CASE(suite, name)                                                                               \
-    static void TESTFW_CONCAT(test_fn_, TESTFW_CONCAT(suite, TESTFW_CONCAT(_, name)))();                     \
-    static const ::testfw::Registrar TESTFW_CONCAT(test_reg_, TESTFW_CONCAT(suite, TESTFW_CONCAT(_, name)))( \
-        #suite, #name, &TESTFW_CONCAT(test_fn_, TESTFW_CONCAT(suite, TESTFW_CONCAT(_, name))));              \
-    static void TESTFW_CONCAT(test_fn_, TESTFW_CONCAT(suite, TESTFW_CONCAT(_, name)))()
+#define TEST_CASE(name)                                                               \
+    static void TESTFW_CONCAT(testfw_case_, name)();                                  \
+    [[maybe_unused]] static const bool TESTFW_CONCAT(testfw_registered_, name) =      \
+        ::testfw::register_test(__FILE__, #name, &TESTFW_CONCAT(testfw_case_, name)); \
+    static void TESTFW_CONCAT(testfw_case_, name)()
 
 #define CHECK(expr)                                                                    \
     do {                                                                               \
@@ -112,5 +108,9 @@ std::string show(const T& v) {
         ::testfw::report_failure(__FILE__, __LINE__, std::string(msg)); \
         throw ::testfw::AbortTest{};                                    \
     } while (0)
+
+// Ends the current test as skipped, for a check this build cannot make.
+#define SKIP(reason) \
+    throw ::testfw::SkipTest { std::string(reason) }
 
 #endif

@@ -21,7 +21,7 @@ const std::string kAcceptedBody =
 
 }  // namespace
 
-TEST_CASE(gateway_fix_resend, session_messages_in_range_become_gap_fills) {
+TEST_CASE(session_messages_in_range_become_gap_fills) {
     FixTestExchange exchange;
     FixTestConnection client(exchange, "CLIENT1");
     client.logon();
@@ -60,7 +60,7 @@ TEST_CASE(gateway_fix_resend, session_messages_in_range_become_gap_fills) {
     CHECK(client.drain().empty());
 }
 
-TEST_CASE(gateway_fix_resend, resend_beyond_sink_capacity_pauses_and_keeps_live_output_in_order) {
+TEST_CASE(resend_beyond_sink_capacity_pauses_and_keeps_live_output_in_order) {
     constexpr std::size_t kSinkBytes = 2048;  // a few ExecutionReports
     constexpr int kOrders = 40;
     FixTestExchange exchange;
@@ -122,7 +122,7 @@ TEST_CASE(gateway_fix_resend, resend_beyond_sink_capacity_pauses_and_keeps_live_
     CHECK_EQ(received.back().get(43), std::string(""));
 }
 
-TEST_CASE(gateway_fix_resend, store_capacity_exhaustion_fails_closed) {
+TEST_CASE(store_capacity_exhaustion_fails_closed) {
     fix::FixUserLimits limits = small_limits();
     // Session messages take no slot: two ExecutionReports fill the store.
     limits.store_max_messages = 2;
@@ -149,7 +149,7 @@ TEST_CASE(gateway_fix_resend, store_capacity_exhaustion_fails_closed) {
     CHECK(client.connection().wants_disconnect());
 }
 
-TEST_CASE(gateway_fix_resend, output_overflow_requests_disconnect) {
+TEST_CASE(output_overflow_requests_disconnect) {
     FixTestExchange exchange;
     FixTestConnection client(exchange, "CLIENT1");
     client.logon();
@@ -169,7 +169,7 @@ TEST_CASE(gateway_fix_resend, output_overflow_requests_disconnect) {
     CHECK_EQ(messages[0].get(43), std::string("Y"));
 }
 
-TEST_CASE(gateway_fix_resend, byte_capacity_exhaustion_is_explicit) {
+TEST_CASE(byte_capacity_exhaustion_is_explicit) {
     auto limits = small_limits();
     limits.store_max_bytes = 1;
     FixTestExchange exchange(limits);
@@ -183,7 +183,7 @@ TEST_CASE(gateway_fix_resend, byte_capacity_exhaustion_is_explicit) {
     CHECK_EQ(exchange.user(1).session_day_state().store().last_seq(), 0u);
 }
 
-TEST_CASE(gateway_fix_resend, token_capacity_and_reset_preserve_day_identity) {
+TEST_CASE(token_capacity_and_reset_preserve_day_identity) {
     auto limits = small_limits();
     limits.max_tokens = 2;
     FixTestExchange exchange(limits);
@@ -208,7 +208,7 @@ TEST_CASE(gateway_fix_resend, token_capacity_and_reset_preserve_day_identity) {
     CHECK_EQ(exchange.commands_of(1).size(), 2u);
 }
 
-TEST_CASE(gateway_fix_resend, paused_session_payload_capacity_fails_closed) {
+TEST_CASE(paused_session_payload_capacity_fails_closed) {
     FixTestExchange exchange;
     FixTestConnection client(exchange, "CLIENT1");
     client.logon();
@@ -242,7 +242,7 @@ TEST_CASE(gateway_fix_resend, paused_session_payload_capacity_fails_closed) {
     if (testfw::allocation_counting_available()) CHECK_EQ(allocations, 0u);
 }
 
-TEST_CASE(gateway_fix_resend, possdup_resend_golden) {
+TEST_CASE(possdup_resend_golden) {
     FixTestExchange exchange;
     FixTestConnection client(exchange, "CLIENT1");
     client.logon();
@@ -262,4 +262,32 @@ TEST_CASE(gateway_fix_resend, possdup_resend_golden) {
                                                        kAcceptedBody)));
     // Resends do not consume outbound sequence numbers.
     CHECK_EQ(exchange.user(1).session_day_state().next_outbound_seq(), 3u);
+}
+
+// The same early ResendRequest sent twice is serviced once: one GapFill for
+// the range, then our ResendRequest for the gap its MsgSeqNum opened.
+TEST_CASE(duplicate_early_resend_request_is_serviced_once) {
+    FixTestExchange exchange;
+    FixTestConnection client(exchange, "CLIENT2");
+    client.logon(30, false, {});
+    client.send_at("2", 5, "7=1|16=0|");
+    client.send_at("2", 5, "7=1|16=0|");
+    CHECK_EQ(client.connection().counters().resend_requests_serviced, 1u);
+    CHECK_EQ(message_types(client.drain()), (Tokens{"4", "2"}));
+}
+
+// Session messages (Heartbeat, TestRequest, Logon, Reject) are resent as gap
+// fills, so they take no resend-store slot: an idle session with a fast
+// heartbeat cannot fill its store.
+TEST_CASE(session_messages_do_not_fill_the_resend_store) {
+    fix::FixUserLimits limits = small_limits();
+    limits.store_max_messages = 32;
+    FixTestExchange exchange(limits);
+    FixTestConnection client(exchange, "CLIENT2");
+    client.logon(30, false, {});
+    for (int index = 0; index < 64 && !client.connection().wants_disconnect(); ++index) {
+        client.send("1", "112=P" + std::to_string(index) + "|");
+    }
+    CHECK(!client.connection().wants_disconnect());
+    CHECK(!exchange.user(2).session_day_state().store_exhausted());
 }

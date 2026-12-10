@@ -2,10 +2,10 @@
 // publisher maps to ITCH, driven through a real exsim::MatchingEngine.
 // Expected bytes are literal hex, independent of the codec encoders.
 
-#include <engine/matching_engine.hpp>
-#include <md/itch_publisher.hpp>
-#include <test/exsim/md/md_test_support.hpp>
-#include <test/framework/test.hpp>
+#include "engine/matching_engine.hpp"
+#include "md/itch_publisher.hpp"
+#include "test/exsim/md/md_test_support.hpp"
+#include "test/framework/test.hpp"
 
 #include <cstdio>
 #include <initializer_list>
@@ -75,7 +75,7 @@ void check_message(const SequencedMessage& message, std::string_view golden_hex)
 
 }  // namespace
 
-TEST_CASE(md_golden, startup_sequence_packet) {
+TEST_CASE(startup_sequence_packet) {
     GoldenFeed feed({test_instrument("AAA"), test_instrument("BBB", Phase::PreOpen)});
     REQUIRE_EQ(feed.packets.size(), 1u);
     const Bytes expected = hex_bytes(concat({
@@ -107,7 +107,7 @@ TEST_CASE(md_golden, startup_sequence_packet) {
     CHECK_EQ(feed.publisher.next_sequence(), 7u);
 }
 
-TEST_CASE(md_golden, rested_is_add_order) {
+TEST_CASE(rested_is_add_order) {
     GoldenFeed feed({test_instrument("AAA")});
     feed.packets.clear();
     const auto messages = feed.submit(limit_order(0x20, 1, 1, 1, Side::BUY, 1'000'000, 100));
@@ -118,7 +118,7 @@ TEST_CASE(md_golden, rested_is_add_order) {
     check_message(messages[0], concat({"41 0001 0000 000000000020 0000000000000001 42 00000064", kAAA, "000F4240"}));
 }
 
-TEST_CASE(md_golden, continuous_fill_executes_resting_leg_only) {
+TEST_CASE(continuous_fill_executes_resting_leg_only) {
     GoldenFeed feed({test_instrument("AAA")});
     (void)feed.submit(limit_order(0x20, 1, 1, 1, Side::BUY, 1'000'000, 100));
     // Sell aggressor: E on the resting buy (order 1), match 1.
@@ -132,7 +132,7 @@ TEST_CASE(md_golden, continuous_fill_executes_resting_leg_only) {
     check_message(messages[0], "45 0001 0000 000000000050 0000000000000003 00000032 0000000000000002");
 }
 
-TEST_CASE(md_golden, partial_reduction_is_cancel_and_full_removal_is_delete) {
+TEST_CASE(partial_reduction_is_cancel_and_full_removal_is_delete) {
     GoldenFeed feed({test_instrument("AAA")});
     (void)feed.submit(limit_order(0x20, 1, 1, 1, Side::BUY, 1'000'000, 100));
     (void)feed.submit(limit_order(0x30, 1, 2, 1, Side::SELL, 1'000'000, 30));  // leaves 70, cum 30
@@ -151,7 +151,7 @@ TEST_CASE(md_golden, partial_reduction_is_cancel_and_full_removal_is_delete) {
     check_message(messages[0], "44 0001 0000 000000000070 0000000000000003");
 }
 
-TEST_CASE(md_golden, replace_keeping_priority_is_cancel_or_nothing) {
+TEST_CASE(replace_keeping_priority_is_cancel_or_nothing) {
     GoldenFeed feed({test_instrument("AAA")});
     (void)feed.submit(limit_order(0x20, 1, 1, 1, Side::BUY, 1'000'000, 100));
     auto messages = feed.submit(ReplaceOrder{0x30, 1, 1, 2, 1'000'000, 60, false});
@@ -162,7 +162,7 @@ TEST_CASE(md_golden, replace_keeping_priority_is_cancel_or_nothing) {
     CHECK_EQ(messages.size(), 0u);
 }
 
-TEST_CASE(md_golden, replace_losing_priority_then_resting_is_one_order_replace) {
+TEST_CASE(replace_losing_priority_then_resting_is_one_order_replace) {
     GoldenFeed feed({test_instrument("AAA")});
     (void)feed.submit(limit_order(0x20, 1, 1, 1, Side::BUY, 1'000'000, 100));
     auto messages = feed.submit(ReplaceOrder{0x30, 1, 1, 2, 1'000'100, 100, false});
@@ -174,7 +174,7 @@ TEST_CASE(md_golden, replace_losing_priority_then_resting_is_one_order_replace) 
     check_message(messages[0], "55 0001 0000 000000000040 0000000000000002 0000000000000003 00000064 000F42A4");
 }
 
-TEST_CASE(md_golden, replace_losing_priority_then_executing_is_delete_execute_add) {
+TEST_CASE(replace_losing_priority_then_executing_is_delete_execute_add) {
     GoldenFeed feed({test_instrument("AAA")});
     (void)feed.submit(limit_order(0x20, 1, 1, 1, Side::BUY, 999'900, 100));
     (void)feed.submit(limit_order(0x30, 1, 2, 1, Side::SELL, 1'000'100, 40));
@@ -185,7 +185,7 @@ TEST_CASE(md_golden, replace_losing_priority_then_executing_is_delete_execute_ad
     check_message(messages[2], concat({"41 0001 0000 000000000040 0000000000000003 42 0000003C", kAAA, "000F42A4"}));
 }
 
-TEST_CASE(md_golden, replace_to_quantity_at_or_below_executed_is_delete) {
+TEST_CASE(replace_to_quantity_at_or_below_executed_is_delete) {
     GoldenFeed feed({test_instrument("AAA")});
     (void)feed.submit(limit_order(0x20, 1, 1, 1, Side::BUY, 1'000'000, 100));
     (void)feed.submit(limit_order(0x30, 1, 2, 1, Side::SELL, 1'000'000, 30));
@@ -194,7 +194,7 @@ TEST_CASE(md_golden, replace_to_quantity_at_or_below_executed_is_delete) {
     check_message(messages[0], "44 0001 0000 000000000040 0000000000000001");
 }
 
-TEST_CASE(md_golden, opening_auction_is_two_leg_executions_and_cross_with_fresh_match) {
+TEST_CASE(opening_auction_is_two_leg_executions_and_cross_with_fresh_match) {
     GoldenFeed feed({test_instrument("AAA", Phase::PreOpen)});
     (void)feed.submit(limit_order(0x20, 1, 1, 1, Side::BUY, 1'000'000, 100));
     auto messages = feed.submit(limit_order(0x30, 1, 2, 1, Side::SELL, 999'900, 60));
@@ -211,7 +211,7 @@ TEST_CASE(md_golden, opening_auction_is_two_leg_executions_and_cross_with_fresh_
     check_message(messages[3], concat({"48 0001 0000 000000000040", kAAA, "54 20 20202020"}));
 }
 
-TEST_CASE(md_golden, closing_auction_cross_type_and_end_of_day_expiry) {
+TEST_CASE(closing_auction_cross_type_and_end_of_day_expiry) {
     GoldenFeed feed({test_instrument("AAA")});
     auto messages = feed.submit(SetPhase{0x20, 1, Phase::PreClose});
     REQUIRE_EQ(messages.size(), 1u);
@@ -227,7 +227,7 @@ TEST_CASE(md_golden, closing_auction_cross_type_and_end_of_day_expiry) {
     check_message(messages[4], concat({"48 0001 0000 000000000050", kAAA, "48 20 20202020"}));
 }
 
-TEST_CASE(md_golden, halted_crossed_book_uncrosses_with_cross_type_h) {
+TEST_CASE(halted_crossed_book_uncrosses_with_cross_type_h) {
     GoldenFeed feed({test_instrument("AAA", Phase::PreOpen)});
     (void)feed.submit(limit_order(0x20, 1, 1, 1, Side::BUY, 1'000'000, 100));
     (void)feed.submit(limit_order(0x30, 1, 2, 1, Side::SELL, 999'900, 60));
@@ -241,7 +241,7 @@ TEST_CASE(md_golden, halted_crossed_book_uncrosses_with_cross_type_h) {
     check_message(messages[3], concat({"48 0001 0000 000000000050", kAAA, "54 20 20202020"}));
 }
 
-TEST_CASE(md_golden, trading_action_state_per_phase) {
+TEST_CASE(trading_action_state_per_phase) {
     GoldenFeed feed({test_instrument("AAA")});
     const std::pair<Phase, std::string_view> transitions[] = {
         {Phase::Halted, "48"},   {Phase::PreOpen, "51"}, {Phase::Continuous, "54"},
@@ -258,7 +258,7 @@ TEST_CASE(md_golden, trading_action_state_per_phase) {
     }
 }
 
-TEST_CASE(md_golden, mass_cancel_deletes_each_order_and_stp_cancel_resting_deletes) {
+TEST_CASE(mass_cancel_deletes_each_order_and_stp_cancel_resting_deletes) {
     GoldenFeed feed({test_instrument("AAA")});
     (void)feed.submit(limit_order(0x20, 1, 1, 1, Side::BUY, 999'900, 10));
     (void)feed.submit(limit_order(0x30, 1, 1, 2, Side::BUY, 999'800, 10));
@@ -288,7 +288,7 @@ TEST_CASE(md_golden, mass_cancel_deletes_each_order_and_stp_cancel_resting_delet
     CHECK_EQ(messages.size(), 0u);
 }
 
-TEST_CASE(md_golden, one_sided_noii_and_crossed_noii) {
+TEST_CASE(one_sided_noii_and_crossed_noii) {
     GoldenFeed feed({test_instrument("AAA", Phase::PreOpen)}, GoldenFeed::default_config(), 0);
     (void)feed.submit(limit_order(0x20, 1, 1, 1, Side::BUY, 1'000'000, 100));
     CHECK_EQ(feed.poll(999).size(), 0u);  // interval (1000 ns) not yet elapsed
@@ -306,7 +306,7 @@ TEST_CASE(md_golden, one_sided_noii_and_crossed_noii) {
                                        "000F4240 000F4240 000F4240 4F 20"}));
 }
 
-TEST_CASE(md_golden, closing_noii_uses_last_trade_as_reference) {
+TEST_CASE(closing_noii_uses_last_trade_as_reference) {
     GoldenFeed feed({test_instrument("AAA"), test_instrument("BBB")}, GoldenFeed::default_config(), 0);
     (void)feed.submit(limit_order(0x20, 1, 1, 1, Side::BUY, 999'900, 10));
     (void)feed.submit(limit_order(0x30, 1, 2, 1, Side::SELL, 999'900, 10));  // last trade 99.99
@@ -318,7 +318,7 @@ TEST_CASE(md_golden, closing_noii_uses_last_trade_as_reference) {
                                        "00000000 00000000 000F41DC 43 20"}));
 }
 
-TEST_CASE(md_golden, heartbeat_end_of_day_and_repeated_end_of_session) {
+TEST_CASE(heartbeat_end_of_day_and_repeated_end_of_session) {
     GoldenFeed feed({test_instrument("AAA")}, GoldenFeed::default_config(), 0);
     feed.packets.clear();
     REQUIRE(feed.publisher.poll_heartbeat(999'999'999) == md::PublishStatus::Ok);
@@ -354,7 +354,7 @@ TEST_CASE(md_golden, heartbeat_end_of_day_and_repeated_end_of_session) {
     CHECK_EQ(hex_of(feed.packets[2]), hex_of(hex_bytes(concat({kSession, "0000000000000008", "FFFF"}))));
 }
 
-TEST_CASE(md_golden, timestamp_is_relative_to_day_origin) {
+TEST_CASE(timestamp_is_relative_to_day_origin) {
     md::PublisherConfig config = GoldenFeed::default_config();
     config.day_origin = 5'000'000'000;
     GoldenFeed feed({test_instrument("AAA")}, config, 5'000'000'000 + 0x10);

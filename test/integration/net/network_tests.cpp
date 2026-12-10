@@ -1,3 +1,7 @@
+// The net layer over real sockets: TcpServer and Poller ownership, connects,
+// tokens, buffers, backpressure, close and reset, SIGPIPE safety, UDP, and
+// clocks.
+
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <netinet/in.h>
@@ -7,10 +11,10 @@
 #include <array>
 #include <cstdio>
 #include <cstring>
-#include <common/clocks.hpp>
+#include "common/clocks.hpp"
 #include "test/exsim/support/clients/tcp_client.hpp"
-#include <net/tcp_server.hpp>
-#include <net/udp.hpp>
+#include "net/tcp_server.hpp"
+#include "net/udp.hpp"
 #include <vector>
 
 #include "test/framework/test.hpp"
@@ -122,7 +126,7 @@ struct Pair {
     }
 };
 }  // namespace
-TEST_CASE(net_socket, ownership_and_options) {
+TEST_CASE(ownership_and_options) {
     Socket socket;
     REQUIRE_EQ(open_tcp_socket(socket), 0);
     const int fd = socket.fd();
@@ -156,7 +160,7 @@ TEST_CASE(net_socket, ownership_and_options) {
     REQUIRE(format_ipv4_endpoint(loopback_endpoint(65535), text) > 0);
     CHECK_EQ(std::string_view(text.data()), "127.0.0.1:65535");
 }
-TEST_CASE(net_tcp, connect_completion_and_failure) {
+TEST_CASE(connect_completion_and_failure) {
     Pair pair;
     CHECK(pair.client.connected());
     CHECK_EQ(pair.client.complete_connect(), 0);
@@ -185,7 +189,7 @@ TEST_CASE(net_tcp, connect_completion_and_failure) {
     CHECK_EQ(error, ECONNREFUSED);
     CHECK_EQ(failed.fd(), -1);
 }
-TEST_CASE(net_poller, tokens_interest_and_removal) {
+TEST_CASE(tokens_interest_and_removal) {
     Pair pair;
     Poller poller;
     REQUIRE_EQ(poller.open(), 0);
@@ -207,7 +211,7 @@ TEST_CASE(net_poller, tokens_interest_and_removal) {
     CHECK_EQ(poller.wait(-2), -1);
     CHECK(poller.events().empty());
 }
-TEST_CASE(net_buffers, compaction_overflow_and_single_byte_capacity) {
+TEST_CASE(compaction_overflow_and_single_byte_capacity) {
     ReceiveBuffer buffer(8);
     auto tail = buffer.writable_tail();
     std::memcpy(tail.data(), "abcdefgh", 8);
@@ -232,7 +236,7 @@ TEST_CASE(net_buffers, compaction_overflow_and_single_byte_capacity) {
     send.clear();
     CHECK_EQ(send.reserve(2).size(), 2U);
 }
-TEST_CASE(net_server, stale_id_event_and_flush_entry_after_reuse) {
+TEST_CASE(stale_id_event_and_flush_entry_after_reuse) {
     Poller poller;
     REQUIRE_EQ(poller.open(), 0);
     TcpServerConfig config;
@@ -271,7 +275,7 @@ TEST_CASE(net_server, stale_id_event_and_flush_entry_after_reuse) {
           });
     CHECK_EQ(std::string_view(second.receive_buffer().readable().data(), 3), "new");
 }
-TEST_CASE(net_server, peer_close_and_reset) {
+TEST_CASE(peer_close_and_reset) {
     for (bool reset : {false, true}) {
         Poller poller;
         REQUIRE_EQ(poller.open(), 0);
@@ -292,7 +296,7 @@ TEST_CASE(net_server, peer_close_and_reset) {
         CHECK_EQ(server.connection_count(), 0U);
     }
 }
-TEST_CASE(net_server, backpressure_order_and_graceful_close) {
+TEST_CASE(backpressure_order_and_graceful_close) {
     Poller poller;
     REQUIRE_EQ(poller.open(), 0);
     TcpServerConfig config;
@@ -340,7 +344,7 @@ TEST_CASE(net_server, backpressure_order_and_graceful_close) {
 // unread input sends RST, and Linux then discards queued output the peer has
 // not received. The server must discard the input first so the output ends
 // with a FIN.
-TEST_CASE(net_server, graceful_close_with_unread_input_delivers_queued_output) {
+TEST_CASE(graceful_close_with_unread_input_delivers_queued_output) {
     Poller poller;
     REQUIRE_EQ(poller.open(), 0);
     TcpServerConfig config;
@@ -369,7 +373,7 @@ TEST_CASE(net_server, graceful_close_with_unread_input_delivers_queued_output) {
 // A client that stops reading keeps a closing connection's output queued. Its
 // half-close must not wake the loop (a closing slot only waits to write), and
 // its full close frees the slot.
-TEST_CASE(net_server, closing_slot_of_a_stalled_peer_stays_quiet_until_it_closes) {
+TEST_CASE(closing_slot_of_a_stalled_peer_stays_quiet_until_it_closes) {
     Poller poller;
     REQUIRE_EQ(poller.open(), 0);
     TcpServerConfig config;
@@ -411,7 +415,7 @@ TEST_CASE(net_server, closing_slot_of_a_stalled_peer_stays_quiet_until_it_closes
     until([&] { return server.connection_count() == 0; }, [&] { pump(poller, server, handler); });
     CHECK_EQ(handler.closed, 0U);  // an application close is not reported
 }
-TEST_CASE(net_tcp, broken_pipe_is_sigpipe_safe) {
+TEST_CASE(broken_pipe_is_sigpipe_safe) {
     Pair pair;
     pair.accepted.close();
     std::array<char, 16> bytes{};
@@ -422,7 +426,7 @@ TEST_CASE(net_tcp, broken_pipe_is_sigpipe_safe) {
               if (result < 0 && !is_would_block(errno)) failed = true;
           });
 }
-TEST_CASE(net_udp, unicast_reply_and_truncation) {
+TEST_CASE(unicast_reply_and_truncation) {
     UdpReceiver receiver;
     REQUIRE_EQ(receiver.open(loopback_endpoint(0)), 0);
     UdpReceiver requester;
@@ -457,7 +461,7 @@ TEST_CASE(net_udp, unicast_reply_and_truncation) {
     REQUIRE_EQ(sender.send_to({}, destination), 0);
     until([&] { return receiver.receive_from(bytes, peer) == 0; }, [] {});
 }
-TEST_CASE(net_clocks, epoch_midnight_and_monotonic) {
+TEST_CASE(epoch_midnight_and_monotonic) {
     const auto before = monotonic_ns();
     CHECK_GE(monotonic_ns(), before);
     CHECK_GT(realtime_ns(), 1700000000ULL * kNanosecondsPerSecond);
@@ -473,7 +477,7 @@ TEST_CASE(net_clocks, epoch_midnight_and_monotonic) {
             now % kNanosecondsPerSecond);
 }
 
-TEST_CASE(net_server, reopen_and_foreign_events) {
+TEST_CASE(reopen_and_foreign_events) {
     Poller poller;
     REQUIRE_EQ(poller.open(), 0);
     TcpServerConfig config;

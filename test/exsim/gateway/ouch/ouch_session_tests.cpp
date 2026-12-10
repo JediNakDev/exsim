@@ -2,9 +2,12 @@
 // byte, cancel-on-disconnect, store-full and send-buffer-full policies,
 // fault hooks and the trading-day lifecycle.
 
-#include "ouch_test_harness.hpp"
+#include "test/exsim/gateway/ouch/ouch_test_harness.hpp"
 
 #include <random>
+#include <string>
+#include <string_view>
+#include <vector>
 
 using namespace exsim;
 using namespace exsim::gateway::ouch;
@@ -28,9 +31,24 @@ std::vector<std::string> stored_frames(const TestUserState& user_state, std::uin
     return frames;
 }
 
+const ReceivedMessage* find_accepted(const RecordingHandler& handler, std::string_view token) {
+    for (const ReceivedMessage& message : handler.messages) {
+        if (message.type == 'A' && token_text(message.accepted.token) == token) return &message;
+    }
+    return nullptr;
+}
+
+std::size_t count_accepted(const RecordingHandler& handler, std::string_view token) {
+    std::size_t count = 0;
+    for (const ReceivedMessage& message : handler.messages) {
+        count += message.type == 'A' && token_text(message.accepted.token) == token ? 1 : 0;
+    }
+    return count;
+}
+
 }  // namespace
 
-TEST_CASE(gateway_ouch_session, replay_pauses_on_a_full_sink_and_resumes_in_order) {
+TEST_CASE(replay_pauses_on_a_full_sink_and_resumes_in_order) {
     TestExchange exchange;
     RawSession alice(exchange);
     REQUIRE(alice.login("alice", "alicepw"));
@@ -85,7 +103,7 @@ TEST_CASE(gateway_ouch_session, replay_pauses_on_a_full_sink_and_resumes_in_orde
     CHECK_EQ(sequenced_types(received).back(), 'E');
 }
 
-TEST_CASE(gateway_ouch_session, live_output_that_does_not_fit_closes_with_send_buffer_full) {
+TEST_CASE(live_output_that_does_not_fit_closes_with_send_buffer_full) {
     TestExchange exchange;
     RawSession bob(exchange, 200);
     REQUIRE(bob.login("bob", "bobpw"));                                       // 33 + 13 bytes
@@ -106,7 +124,7 @@ TEST_CASE(gateway_ouch_session, live_output_that_does_not_fit_closes_with_send_b
     CHECK_EQ(token_text(decode_ouch<ouch42::OrderAccepted>(frames[1]).token), "ASK3");
 }
 
-TEST_CASE(gateway_ouch_session, frames_split_at_arbitrary_boundaries_give_identical_output) {
+TEST_CASE(frames_split_at_arbitrary_boundaries_give_identical_output) {
     std::string script = login_frame("alice", "alicepw", "", 0);
     script += unsequenced_frame(enter_order("BID1", 'B', 100, "AAPL", kHundredDollars));
     script += unsequenced_frame(enter_order("ASK1", 'S', 40, "AAPL", kHundredDollars));  // self-trade, both legs
@@ -154,7 +172,7 @@ TEST_CASE(gateway_ouch_session, frames_split_at_arbitrary_boundaries_give_identi
     }
 }
 
-TEST_CASE(gateway_ouch_session, store_admission_reserve_closes_instead_of_storing) {
+TEST_CASE(store_admission_reserve_closes_instead_of_storing) {
     TestExchangeConfig config = TestExchangeConfig::standard();
     config.limits.store_messages = 8;
     config.limits.store_reserve_messages = 3;
@@ -220,7 +238,7 @@ TEST_CASE(gateway_ouch_session, store_admission_reserve_closes_instead_of_storin
     CHECK_EQ(next_day.take_types(), "S");
 }
 
-TEST_CASE(gateway_ouch_session, store_admission_counts_bytes_too) {
+TEST_CASE(store_admission_counts_bytes_too) {
     TestExchangeConfig config = TestExchangeConfig::standard();
     config.limits.store_messages = 1000;
     config.limits.store_bytes = 4 * kMaxFramedOutboundBytes;  // 332 bytes
@@ -237,7 +255,7 @@ TEST_CASE(gateway_ouch_session, store_admission_counts_bytes_too) {
 
 // A drop_out cut never writes past a gap: clearing the fault mid-cut closes
 // the connection at the next message instead of sending it.
-TEST_CASE(gateway_ouch_session, drop_out_cleared_mid_cut_still_closes) {
+TEST_CASE(drop_out_cleared_mid_cut_still_closes) {
     TestExchange exchange;
     RawSession bob(exchange);
     REQUIRE(bob.login("bob", "bobpw"));  // 1: S
@@ -258,7 +276,7 @@ TEST_CASE(gateway_ouch_session, drop_out_cleared_mid_cut_still_closes) {
 
 // End of Session during a cut would tell the client not to reconnect while
 // it is missing messages: the cut closes the connection without it.
-TEST_CASE(gateway_ouch_session, end_session_during_a_drop_out_cut_sends_no_end_of_session) {
+TEST_CASE(end_session_during_a_drop_out_cut_sends_no_end_of_session) {
     TestExchange exchange;
     RawSession bob(exchange);
     REQUIRE(bob.login("bob", "bobpw"));
@@ -270,7 +288,7 @@ TEST_CASE(gateway_ouch_session, end_session_during_a_drop_out_cut_sends_no_end_o
     CHECK(bob.connection().close_reason() == OuchCloseReason::FaultDropOut);
 }
 
-TEST_CASE(gateway_ouch_session, trading_day_lifecycle) {
+TEST_CASE(trading_day_lifecycle) {
     TestExchange exchange;
     {
         RawSession alice(exchange);
@@ -302,7 +320,7 @@ TEST_CASE(gateway_ouch_session, trading_day_lifecycle) {
     CHECK_EQ(sequenced_types(frames), "SA");
 }
 
-TEST_CASE(gateway_ouch_session, shutdown_paused_replay_does_not_claim_end_of_session) {
+TEST_CASE(shutdown_paused_replay_does_not_claim_end_of_session) {
     TestExchange exchange;
     {
         RawSession bob(exchange);
@@ -322,4 +340,47 @@ TEST_CASE(gateway_ouch_session, shutdown_paused_replay_does_not_claim_end_of_ses
     bob.connection().end_session(exchange);
     CHECK(bob.connection().close_requested());
     CHECK_EQ(sink.view().size(), before);
+}
+
+// SoupBinTCP Sequenced Data packets carry no sequence number: the client
+// numbers them by counting, so a gap in a live stream can
+// never be detected. `fault user X drop_out n` is therefore a transport cut:
+// the n messages are stored but not written, nothing after them is written,
+// and the connection closes after the n-th. A client reconnecting with its
+// own count + 1 receives every dropped message once, correctly numbered.
+TEST_CASE(drop_out_is_a_transport_cut_recovered_from_the_clients_own_count) {
+    TestExchange exchange;
+    RecordingHandler handler;
+    ClientLink<RecordingHandler> bob(exchange, handler);  // no cancel-on-disconnect
+    REQUIRE(bob.login("bob", "bobpw", 1));                // 1: S
+
+    REQUIRE(bob.client().enter_order(enter_order("ASK1", 'S', 10, "AAPL", kHundredDollars), exchange.now()));
+    bob.pump();  // 2: A ASK1
+    exchange.drop_next_outbound_messages(2, 2);
+    REQUIRE(bob.client().enter_order(enter_order("ASK2", 'S', 10, "AAPL", kHundredDollars), exchange.now()));
+    bob.pump();                                                        // 3: A ASK2, stored, not transmitted
+    CHECK(bob.connection().state() == OuchConnectionState::LoggedIn);  // one drop left
+    REQUIRE(bob.client().enter_order(enter_order("ASK3", 'S', 10, "AAPL", kHundredDollars), exchange.now()));
+    bob.pump();  // 4: A ASK3, stored, not transmitted; the link is cut
+
+    CHECK(bob.connection().close_reason() == OuchCloseReason::FaultDropOut);
+    CHECK(find_accepted(handler, "ASK2") == nullptr);
+    CHECK(find_accepted(handler, "ASK3") == nullptr);
+    CHECK_EQ(bob.client().next_expected_sequence(), 3u);  // no message was mislabelled
+    CHECK_EQ(exchange.user_state(2).statistics().outbound_messages_dropped_by_fault, 2u);
+
+    // Documented recovery: reconnect asking for the client's next expected sequence.
+    bob.drop_transport();
+    REQUIRE(bob.login("bob", "bobpw", bob.client().next_expected_sequence()));
+    const ReceivedMessage* ask2 = find_accepted(handler, "ASK2");
+    const ReceivedMessage* ask3 = find_accepted(handler, "ASK3");
+    REQUIRE(ask2 != nullptr);
+    REQUIRE(ask3 != nullptr);
+    CHECK_EQ(ask2->sequence, 3u);
+    CHECK_EQ(ask3->sequence, 4u);
+    CHECK_EQ(count_accepted(handler, "ASK1"), 1u);
+    CHECK_EQ(count_accepted(handler, "ASK2"), 1u);
+    CHECK_EQ(count_accepted(handler, "ASK3"), 1u);
+    CHECK_EQ(bob.client().next_expected_sequence(), exchange.user_state(2).store().next_seq());
+    CHECK(handler.sequence_mismatches.empty());
 }

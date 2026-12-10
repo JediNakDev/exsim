@@ -5,16 +5,15 @@
 // unavailable (sanitizer builds).
 
 #include "test/exsim/support/clients/itch_book_builder.hpp"
-#include <md/itch_publisher.hpp>
+#include "md/itch_publisher.hpp"
 #include "test/exsim/support/clients/moldudp64_receiver.hpp"
-#include <md/retransmission_server.hpp>
-#include <md/packet_faults.hpp>
-#include <test/exsim/md/md_test_support.hpp>
-#include <test/exsim/support/command_gen.hpp>
-#include <test/framework/alloc_counter.hpp>
-#include <test/framework/test.hpp>
+#include "md/retransmission_server.hpp"
+#include "md/packet_faults.hpp"
+#include "test/exsim/md/md_test_support.hpp"
+#include "test/exsim/support/command_gen.hpp"
+#include "test/framework/alloc_counter.hpp"
+#include "test/framework/test.hpp"
 
-#include <cstdio>
 #include <cstring>
 #include <memory>
 #include <string>
@@ -73,11 +72,8 @@ struct FaultyFeedSink {
 
 }  // namespace
 
-TEST_CASE(md_allocation, steady_state_feed_allocates_nothing) {
-    if (!testfw::allocation_counting_available()) {
-        std::printf("allocation counting unavailable, skipped ");
-        return;
-    }
+TEST_CASE(steady_state_feed_allocates_nothing) {
+    if (!testfw::allocation_counting_available()) SKIP("this build cannot count allocations");
     const server::journal::JournalSetup setup = testsupport::fuzz_setup();
     MatchingEngine engine(setup.engine);
     for (const auto& instrument : setup.instruments) REQUIRE(engine.add_instrument(instrument) != 0);

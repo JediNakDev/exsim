@@ -1,4 +1,4 @@
-#include "alloc_counter.hpp"
+#include "test/framework/alloc_counter.hpp"
 
 #include <cstdlib>
 #include <new>

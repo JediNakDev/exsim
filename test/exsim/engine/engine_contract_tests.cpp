@@ -1,10 +1,10 @@
 // Replace validation runs in a fixed order, and an accepted replace can cross.
 
-#include <test/exsim/engine/engine_fixture.hpp>
+#include "test/exsim/engine/engine_fixture.hpp"
 
 using namespace engine_fixture;
 
-TEST_CASE(engine_replace, validation_order_and_crossing) {
+TEST_CASE(validation_order_and_crossing) {
     EngineFixture fixture;
     auto check_unknown_order = [&](CommandType cmd, ClOrdId token, ClOrdId orig) {
         const Event& event = fixture.only_event();
@@ -41,7 +41,7 @@ TEST_CASE(engine_replace, validation_order_and_crossing) {
     check_unknown_order(CommandType::Cancel, 77, 99);
 }
 
-TEST_CASE(engine_replace, post_only_and_closed_reject_before_cancel) {
+TEST_CASE(post_only_and_closed_reject_before_cancel) {
     EngineFixture fixture;
     NewOrder maker = with_tif(limit_order(kAliceSession, 1, Side::BUY, 100, 10), TimeInForce::GTC);
     maker.post_only = true;

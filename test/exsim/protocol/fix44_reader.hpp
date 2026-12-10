@@ -1,6 +1,6 @@
 #ifndef TEST_EXSIM_PROTOCOL_FIX44_READER_HPP
 #define TEST_EXSIM_PROTOCOL_FIX44_READER_HPP
-#include <protocol/fix44.hpp>
+#include "protocol/fix44.hpp"
 namespace exsim::protocol::fix44 {
 class FrameReader {
     std::span<char> buffer_;

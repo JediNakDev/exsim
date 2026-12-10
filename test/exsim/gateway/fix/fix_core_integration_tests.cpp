@@ -1,3 +1,7 @@
+// A FixConnection on a real ExchangeCore: a late release from an old
+// connection leaves the newer binding alone, and submissions the core refuses
+// still get FIX replies.
+
 #include "test/exsim/gateway/fix/fix_test_support.hpp"
 #include "server/core/exchange_core.hpp"
 #include "test/framework/alloc_counter.hpp"
@@ -63,10 +67,10 @@ struct Harness {
 };
 }  // namespace
 
-// FIX QA R1: a connection's release unbinds only its own binding. If the
+// A connection's release unbinds only its own binding. If the
 // session was released early and a newer login bound it, the old
 // connection's disconnect handler must not unbind or cancel the newer one.
-TEST_CASE(gateway_fix_core, stale_connection_release_keeps_the_newer_binding) {
+TEST_CASE(stale_connection_release_keeps_the_newer_binding) {
     Harness h;
     h.core.unbind(1, 123);  // released early, cancel-on-disconnect applied
     const exsim::server::ConnectionId newer_connection = 456;
@@ -89,7 +93,7 @@ TEST_CASE(gateway_fix_core, stale_connection_release_keeps_the_newer_binding) {
     CHECK_EQ(h.core.engine().live_order_count(), 0u);
 }
 
-TEST_CASE(gateway_fix_core, refused_submissions_receive_application_responses) {
+TEST_CASE(refused_submissions_receive_application_responses) {
     Harness h;
     h.send("D", new_order_fields("ORDER", "1", 100, "150"));
     h.drain();

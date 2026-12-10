@@ -31,8 +31,8 @@
 //
 // on_packet and poll never allocate. Time is any monotonic nanosecond clock.
 
-#include <md/feed_common.hpp>
-#include <protocol/moldudp64.hpp>
+#include "md/feed_common.hpp"
+#include "protocol/moldudp64.hpp"
 
 #include <cstddef>
 #include <cstdint>

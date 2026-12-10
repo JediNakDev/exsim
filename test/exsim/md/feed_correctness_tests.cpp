@@ -8,12 +8,11 @@
 //     receiver recovers through the RetransmissionServer;
 //   * both again with max_payload at its minimum (one message per packet).
 
-#include <test/exsim/md/feed_harness.hpp>
-#include <test/exsim/support/command_gen.hpp>
-#include <server/journal/format.hpp>
-#include <test/framework/test.hpp>
+#include "test/exsim/md/feed_harness.hpp"
+#include "test/exsim/support/command_gen.hpp"
+#include "server/journal/format.hpp"
+#include "test/framework/test.hpp"
 
-#include <cstdio>
 #include <string>
 #include <string_view>
 
@@ -55,22 +54,6 @@ struct FeedRunTotals {
             if (message_type_counts[static_cast<unsigned char>(type)] == 0)
                 FAIL(std::string("no '") + type + "' message in the run");
         }
-    }
-
-    void print(const char* label) const {
-        std::printf(
-            "    %s: %llu commands, %llu messages, %llu boundaries checked, %llu dropped, %llu duplicated, "
-            "%llu reordered, %llu requests, %llu responses dropped, %llu NOII, %llu heartbeats\n",
-            label, static_cast<unsigned long long>(commands), static_cast<unsigned long long>(messages),
-            static_cast<unsigned long long>(boundaries_checked), static_cast<unsigned long long>(packets_dropped),
-            static_cast<unsigned long long>(packets_duplicated), static_cast<unsigned long long>(packets_reordered),
-            static_cast<unsigned long long>(requests), static_cast<unsigned long long>(responses_dropped),
-            static_cast<unsigned long long>(imbalance_messages), static_cast<unsigned long long>(heartbeats));
-        std::printf("      by type:");
-        for (char type : std::string_view("SRHAEXDUCQI"))
-            std::printf(" %c=%llu", type,
-                        static_cast<unsigned long long>(message_type_counts[static_cast<unsigned char>(type)]));
-        std::printf("\n");
     }
 };
 
@@ -117,7 +100,7 @@ void run_feed(std::uint64_t seed, std::size_t command_count, bool tiny_engine, c
 
 }  // namespace
 
-TEST_CASE(md_feed, minimum_payload_clean_and_with_faults) {
+TEST_CASE(minimum_payload_clean_and_with_faults) {
     FeedRunTotals clean;
     FeedRunTotals faulty;
     for (std::uint64_t seed = 201; seed <= 204; ++seed) {
@@ -132,11 +115,9 @@ TEST_CASE(md_feed, minimum_payload_clean_and_with_faults) {
     CHECK_EQ(faulty.commands, 40'000u);
     CHECK_GT(faulty.packets_dropped, 0u);
     CHECK_GT(faulty.requests, 0u);
-    clean.print("minimum payload, clean");
-    faulty.print("minimum payload, faults");
 }
 
-TEST_CASE(md_feed, clean_feed_matches_engine_after_every_batch) {
+TEST_CASE(clean_feed_matches_engine_after_every_batch) {
     FeedRunTotals totals;
     for (std::uint64_t seed = 1; seed <= 12; ++seed)
         run_feed(seed, 20'000, seed % 3 == 0, FeedHarnessOptions{}, true, totals);
@@ -145,5 +126,4 @@ TEST_CASE(md_feed, clean_feed_matches_engine_after_every_batch) {
     CHECK_GT(totals.imbalance_messages, 0u);
     CHECK_GT(totals.heartbeats, 0u);
     totals.check_type_coverage();
-    totals.print("clean");
 }

@@ -49,7 +49,7 @@ struct TwoClients {
 
 }  // namespace
 
-TEST_CASE(gateway_fix_application, cancel_and_replace_goldens) {
+TEST_CASE(cancel_and_replace_goldens) {
     TwoClients clients;
     clients.buyer.send("D", new_order_fields("B1", "1", 50, "149"));
     clients.buyer.drain();
@@ -70,7 +70,7 @@ TEST_CASE(gateway_fix_application, cancel_and_replace_goldens) {
 
 // A replace to a quantity at or below CumQty leaves nothing open: the order is
 // reported Replaced and Filled at its CumQty, never Canceled.
-TEST_CASE(gateway_fix_application, replace_to_quantity_at_or_below_cum_reports_filled) {
+TEST_CASE(replace_to_quantity_at_or_below_cum_reports_filled) {
     TwoClients clients;
     clients.buyer.send("D", new_order_fields("B1", "1", 100, "150"));
     clients.seller.send("D", new_order_fields("S1", "2", 60, "150"));
@@ -103,7 +103,7 @@ TEST_CASE(gateway_fix_application, replace_to_quantity_at_or_below_cum_reports_f
 
 // A DAY order expiring at the close is reported Expired (150=C 39=C), not
 // Canceled; a later cancel of it is too late (102=0) and reports 39=C.
-TEST_CASE(gateway_fix_application, day_order_expiry_reports_expired) {
+TEST_CASE(day_order_expiry_reports_expired) {
     TwoClients clients;
     clients.buyer.send("D", new_order_fields("B1", "1", 100, "149"));
     clients.buyer.drain();
@@ -124,7 +124,7 @@ TEST_CASE(gateway_fix_application, day_order_expiry_reports_expired) {
     CHECK_EQ(messages[0].get(39), std::string("C"));
 }
 
-TEST_CASE(gateway_fix_application, cancel_reject_and_replace_reject_434_102) {
+TEST_CASE(cancel_reject_and_replace_reject_434_102) {
     TwoClients clients;
     clients.buyer.send("D", new_order_fields("B1", "1", 50, "149"));
     clients.buyer.drain();
@@ -148,7 +148,7 @@ TEST_CASE(gateway_fix_application, cancel_reject_and_replace_reject_434_102) {
     CHECK_EQ(engine_command_tokens(clients.exchange, 1), (Tokens{"D:B1", "G:R2"}));
 }
 
-TEST_CASE(gateway_fix_application, new_order_rejects_goldens) {
+TEST_CASE(new_order_rejects_goldens) {
     TwoClients clients;
     clients.buyer.send("D", new_order_fields("B1", "1", 50, "149"));
     clients.buyer.drain();
@@ -186,7 +186,7 @@ TEST_CASE(gateway_fix_application, new_order_rejects_goldens) {
     CHECK_EQ(engine_command_tokens(clients.exchange, 1), (Tokens{"D:B1", "D:B5"}));
 }
 
-TEST_CASE(gateway_fix_application, market_closed_and_injected_rejects) {
+TEST_CASE(market_closed_and_injected_rejects) {
     TwoClients clients(exsim::Phase::Closed);
     clients.buyer.send("D", new_order_fields("B1", "1", 50, "149"));
     clients.exchange.inject_gateway_rejects(1, 1);
@@ -200,7 +200,7 @@ TEST_CASE(gateway_fix_application, market_closed_and_injected_rejects) {
     CHECK_EQ(engine_command_tokens(clients.exchange, 1), (Tokens{"D:B1"}));
 }
 
-TEST_CASE(gateway_fix_application, market_order_and_flags) {
+TEST_CASE(market_order_and_flags) {
     TwoClients clients;
     clients.seller.send("D", new_order_fields("S1", "2", 100, "150"));
     clients.buyer.send("D", "11=M1|55=AAPL|54=1|38=30|40=1|59=3|60=20261103-09:30:00.000|");
@@ -224,7 +224,7 @@ TEST_CASE(gateway_fix_application, market_order_and_flags) {
     CHECK_EQ(commands[1].new_order.price, 150 * kDollar);
 }
 
-TEST_CASE(gateway_fix_application, mass_cancel_reports) {
+TEST_CASE(mass_cancel_reports) {
     TwoClients clients;
     clients.buyer.send("D", new_order_fields("B1", "1", 10, "149"));
     clients.buyer.send("D", new_order_fields("B2", "1", 10, "148", "MSFT"));
@@ -266,7 +266,7 @@ TEST_CASE(gateway_fix_application, mass_cancel_reports) {
     CHECK_EQ(engine_command_tokens(clients.exchange, 1), (Tokens{"D:B1", "D:B2", "D:B3", "q:MC1", "q:MC2", "q:MC3"}));
 }
 
-TEST_CASE(gateway_fix_application, self_trade_prevention_default_and_override) {
+TEST_CASE(self_trade_prevention_default_and_override) {
     FixTestExchange exchange;
     FixTestConnection resting(exchange, "CLIENT1");
     FixTestConnection aggressor(exchange, "CLIENT3");
@@ -305,7 +305,7 @@ TEST_CASE(gateway_fix_application, self_trade_prevention_default_and_override) {
     CHECK_EQ(commands[1].new_order.owner, 7u);
 }
 
-TEST_CASE(gateway_fix_application, drop_out_stores_without_transmitting) {
+TEST_CASE(drop_out_stores_without_transmitting) {
     TwoClients clients;
     clients.exchange.drop_next_outbound_messages(1, 1);
     clients.buyer.send("D", new_order_fields("B1", "1", 10, "149"));
@@ -321,7 +321,7 @@ TEST_CASE(gateway_fix_application, drop_out_stores_without_transmitting) {
     CHECK_EQ(messages[0].get(43), std::string("Y"));
 }
 
-TEST_CASE(gateway_fix_application, cancel_replace_reject_symbol_and_side_mismatch) {
+TEST_CASE(cancel_replace_reject_symbol_and_side_mismatch) {
     for (const auto type : {"F", "G"}) {
         for (const auto identity : {"55=MSFT|54=1|", "55=AAPL|54=2|"}) {
             TwoClients clients;
@@ -341,7 +341,7 @@ TEST_CASE(gateway_fix_application, cancel_replace_reject_symbol_and_side_mismatc
     }
 }
 
-TEST_CASE(gateway_fix_application, auction_uncross_fills_both_sessions) {
+TEST_CASE(auction_uncross_fills_both_sessions) {
     TwoClients clients(exsim::Phase::PreOpen);
     clients.buyer.send("D", new_order_fields("B1", "1", 100, "151"));
     clients.seller.send("D", new_order_fields("S1", "2", 60, "150"));
@@ -359,4 +359,66 @@ TEST_CASE(gateway_fix_application, auction_uncross_fills_both_sessions) {
     CHECK_EQ(seller_messages[0].get(39), std::string("2"));
     CHECK_EQ(buyer_messages[0].get(31), seller_messages[0].get(31));
     CHECK_EQ(buyer_messages[0].get(6), buyer_messages[0].get(31));
+}
+
+// A rejected OrderMassCancelRequest says why in MassCancelRejectReason(532),
+// including for a valid MassCancelRequestType(530) the gateway does not support.
+TEST_CASE(mass_cancel_rejections_carry_a_reject_reason) {
+    FixTestExchange exchange;
+    FixTestConnection client(exchange, "CLIENT2");
+    client.logon(30, false, {});
+    client.send("q", "11=MC1|530=1|55=NOPE|");
+    auto messages = client.drain();
+    const ParsedFixMessage* report = first_of_type(messages, "r");
+    REQUIRE(report != nullptr);
+    CHECK_EQ(report->get(531), std::string("0"));
+    CHECK(report->has(532));
+
+    client.send("q", "11=MC2|530=5|167=CS|");
+    messages = client.drain();
+    report = first_of_type(messages, "r");
+    REQUIRE(report != nullptr);
+    CHECK_EQ(report->get(531), std::string("0"));
+    CHECK_EQ(report->get(532), std::string("0"));
+}
+
+// A valid application MsgType the gateway does not support gets
+// BusinessMessageReject(j) 380=3, not a session Reject.
+TEST_CASE(unsupported_application_type_gets_business_reject) {
+    FixTestExchange exchange;
+    FixTestConnection client(exchange, "CLIENT2");
+    client.logon(30, false, {});
+    client.send("AF", "584=Q1|585=1|");
+    const auto messages = client.drain();
+    const ParsedFixMessage* reject = first_of_type(messages, "j");
+    REQUIRE(reject != nullptr);
+    CHECK_EQ(reject->get(380), std::string("3"));
+}
+
+// OrderCancelReject(9) pairs OrdStatus(39) with CxlRejReason(102) as FIX 4.4
+// says: 102=1 (Unknown order) with 39=8, and a filled order 102=0 (Too late
+// to cancel) with 39=2.
+TEST_CASE(cancel_reject_status_matches_its_reason) {
+    TwoClients clients;
+    FixTestConnection& buyer = clients.buyer;
+    buyer.send("D", new_order_fields("B1", "1", 100, "150"));
+    buyer.send("G", replace_fields("B1", "B1R", 100, "149"));
+    buyer.drain();
+    buyer.send("F", cancel_fields("B1", "C1"));  // superseded ClOrdID
+    auto messages = buyer.drain();
+    const ParsedFixMessage* reject = first_of_type(messages, "9");
+    REQUIRE(reject != nullptr);
+    CHECK_EQ(reject->get(102), std::string("1"));
+    CHECK_EQ(reject->get(39), std::string("8"));
+
+    buyer.send("D", new_order_fields("B2", "1", 10, "151"));
+    clients.seller.send("D", new_order_fields("S2", "2", 10, "151"));
+    buyer.drain();
+    buyer.send("F", cancel_fields("B2", "C2"));  // fully filled
+    messages = buyer.drain();
+    reject = first_of_type(messages, "9");
+    REQUIRE(reject != nullptr);
+    const bool consistent =
+        (reject->get(102) == "0" && reject->get(39) == "2") || (reject->get(102) == "1" && reject->get(39) == "8");
+    CHECK(consistent);
 }

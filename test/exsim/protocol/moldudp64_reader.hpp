@@ -1,6 +1,6 @@
 #ifndef TEST_EXSIM_PROTOCOL_MOLDUDP64_READER_HPP
 #define TEST_EXSIM_PROTOCOL_MOLDUDP64_READER_HPP
-#include <protocol/moldudp64.hpp>
+#include "protocol/moldudp64.hpp"
 namespace exsim::protocol::moldudp64 {
 inline constexpr std::uint16_t kEndOfSessionCount = 65535;  // header count of an end-of-session packet
 

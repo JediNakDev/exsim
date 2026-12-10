@@ -76,7 +76,7 @@ using TestJournalWorker = server::runtime::JournalWorker<CountingJournalWriter, 
 
 }  // namespace
 
-TEST_CASE(journal_worker, destructor_drains_accepted_entries_and_joins) {
+TEST_CASE(destructor_drains_accepted_entries_and_joins) {
     const auto probe = new_probe();
     std::optional<TestJournalWorker> worker;
     worker.emplace("unused", server::journal::JournalSetup{});
@@ -88,7 +88,7 @@ TEST_CASE(journal_worker, destructor_drains_accepted_entries_and_joins) {
     CHECK_EQ(probe->flush_requests.load(), 2u);  // the requested flush and the final one
 }
 
-TEST_CASE(journal_worker, ring_holds_capacity_minus_one_entries_then_fails) {
+TEST_CASE(ring_holds_capacity_minus_one_entries_then_fails) {
     const auto probe = new_probe();
     {
         TestJournalWorker worker("unused", server::journal::JournalSetup{});
@@ -106,7 +106,7 @@ TEST_CASE(journal_worker, ring_holds_capacity_minus_one_entries_then_fails) {
     CHECK_EQ(probe->flush_requests.load(), 2u);  // the held flush and the final one
 }
 
-TEST_CASE(journal_worker, wakes_for_each_request_after_becoming_idle) {
+TEST_CASE(wakes_for_each_request_after_becoming_idle) {
     const auto probe = new_probe();
     TestJournalWorker worker("unused", server::journal::JournalSetup{});
     for (int index = 0; index < 20; ++index) {

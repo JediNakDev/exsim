@@ -6,12 +6,12 @@ From the repository root:
 make -j4 test
 ```
 
-This runs two suites. Each is a folder, and every test file is named `*_tests.cpp`:
+This runs two suites. Each is a folder, and every test file is named `*_tests.cpp` (`*_tests.py` for Python):
 
 | Command | Folder | Coverage |
 | --- | --- | --- |
 | `make -j4 unit` | `exsim/` (mirrors `src/`) | Matching, books, containers, codecs, gateways, config, core policies, publishers, and ITCH replay |
-| `make -j4 integration` | `integration/` | Sockets, feeds, the admin socket, and the exchange runtime, plus `integration/exsim_exchanged_test.py`, which runs the binary as a trading engine's harness would, and `integration/wire_bench_test.py`, which checks that the wire benchmark fails on a wrong reply and stops its exchange on a signal |
+| `make -j4 integration` | `integration/` | Sockets, feeds, the admin socket, and the exchange runtime, plus `integration/exsim_exchanged_tests.py`, which runs the binary as a trading engine's harness would, and `integration/wire_bench_tests.py`, which checks that the wire benchmark fails on a wrong reply and stops its exchange on a signal |
 
 Shared code is not a suite: `framework/` is the test framework, `exsim/support/` holds protocol clients, the ITCH book builder and the MoldUDP64 receiver, and `fixtures/` holds config files. Support code links only into test binaries.
 
@@ -27,7 +27,7 @@ make -j4 unit FILTER=matching
 make -j4 integration FILTER=restart
 ```
 
-Debug builds use AddressSanitizer and UBSan. `FILTER` selects native cases by substring. For `integration` it is also passed to the Python test as `-k`, so a filter that matches in only one runner is fine.
+Debug builds use AddressSanitizer and UBSan. `FILTER` selects tests whose name contains it, in the C++ and the Python runner alike, so a filter that matches in only one runner is fine.
 
 On arm64, GCC 12, 13.1 to 13.3.0 and 14.1 to 14.2.0 can leave ASan fake stack frames marked in use after a function returns ([fixed upstream](https://github.com/gcc-mirror/gcc/commit/13d971601175541146fda54682cde4d3f9cd2759) in 13.4, 14.3 and 15). Once a thread has no free frame of one size, after thousands of calls, each call needing that size scans the full table (about 7 us) and the stack-use-after-return check misses bugs in those frames. That stretched the arm64 Linux debug unit suite from about 3 minutes to over 9 hours, so the Makefile turns the check off for those releases on arm64. Short runs, such as the integration tests' child processes, lose the check while it would still work. x86-64 builds, as in CI, fixed releases, and 13.3.1 or 14.2.1 snapshots (which may hold the fix) keep it.
 
@@ -59,6 +59,16 @@ output/quickfix/bin/python test/interop/fix44_quickfix.py
 ```
 
 It prints PASS or FAIL and the folder with the QuickFIX logs. `EXSIM_BUILD` selects the build folder (default `build/release`).
+
+## Writing a test
+
+Every test, C++ or Python, follows the same rules.
+
+- File: `<subject>_tests.cpp` in the `exsim/` folder that mirrors the code under test in `src/`, or in `integration/` when it needs sockets or processes. It starts with a comment saying what the file covers.
+- Name: `TEST_CASE(snake_case_behaviour)`, or `def test_snake_case_behaviour` in Python. The name states the behaviour, such as `second_logon_on_a_live_session_is_logged_out`. The suite comes from the file path, so a test is reported as `gateway/fix/fix_logon.second_logon_on_a_live_session_is_logged_out`.
+- Code: includes are quoted from the repository root (`"test/framework/test.hpp"`, `"server/config.hpp"`); standard headers use angle brackets. Helpers live in an anonymous namespace at the top of the file, or in a header in the same folder once two files share them. `CHECK` keeps going after a failure, `REQUIRE` ends the test, and a comment above the test says why the behaviour matters when the name alone does not.
+- Log: a passing test prints nothing. A test that needs a capability the build lacks calls `SKIP("reason")` instead of passing silently. Child processes send their own logs to `/dev/null` or a file the test reads.
+- Output: both runners print one line per test, `  suite.name ... ok (1.23 ms)`, `skipped (reason)`, or the failing checks followed by `FAILED suite.name`, then `N/M tests passed`. They exit 0 when nothing failed, 1 on a failure and 2 when `FILTER` matched nothing. `unit_tests --list` lists the C++ names; [framework/run_python.py](framework/run_python.py) runs the Python tests.
 
 ## Isolation
 

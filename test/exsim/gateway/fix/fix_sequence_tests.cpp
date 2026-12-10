@@ -23,7 +23,7 @@ std::uint64_t expected_inbound(FixTestExchange& exchange) {
 
 }  // namespace
 
-TEST_CASE(gateway_fix_sequence, sequence_reset_reset_mode) {
+TEST_CASE(sequence_reset_reset_mode) {
     FixTestExchange exchange;
     FixTestConnection client(exchange, "CLIENT2");
     client.logon(30, false, {});
@@ -46,7 +46,7 @@ TEST_CASE(gateway_fix_sequence, sequence_reset_reset_mode) {
     CHECK(!client.connection().wants_disconnect());
 }
 
-TEST_CASE(gateway_fix_sequence, bounded_hold_overflow_discards_and_recovers_in_order) {
+TEST_CASE(bounded_hold_overflow_discards_and_recovers_in_order) {
     FixTestExchange exchange;
     fix::FixSessionSettings settings;
     settings.held_inbound_message_slots = 2;

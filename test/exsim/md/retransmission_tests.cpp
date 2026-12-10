@@ -1,9 +1,9 @@
 // RetransmissionRing and RetransmissionServer: ring rules and edges, count
 // and payload caps.
 
-#include <md/retransmission_server.hpp>
-#include <test/exsim/md/md_test_support.hpp>
-#include <test/framework/test.hpp>
+#include "md/retransmission_server.hpp"
+#include "test/exsim/md/md_test_support.hpp"
+#include "test/framework/test.hpp"
 
 #include <bit>
 #include <stdexcept>
@@ -47,7 +47,7 @@ struct Responses {
 
 }  // namespace
 
-TEST_CASE(md_retransmission, ring_append_rules) {
+TEST_CASE(ring_append_rules) {
     bool threw = false;
     try {
         md::RetransmissionRing empty(0);
@@ -83,7 +83,7 @@ TEST_CASE(md_retransmission, ring_append_rules) {
     CHECK(late.find(106).empty());
 }
 
-TEST_CASE(md_retransmission, ring_edges_clip_or_refuse) {
+TEST_CASE(ring_edges_clip_or_refuse) {
     md::RetransmissionRing ring(4);
     md::RetransmissionServer server(ring, {});
     Responses responses;
@@ -107,7 +107,7 @@ TEST_CASE(md_retransmission, ring_edges_clip_or_refuse) {
     CHECK_EQ(responses.packets.size(), 2u);
 }
 
-TEST_CASE(md_retransmission, caps_count_and_payload) {
+TEST_CASE(caps_count_and_payload) {
     md::RetransmissionRing ring(64);
     fill_ring(ring, 1, 40, 30);
     md::RetransmissionConfig config;

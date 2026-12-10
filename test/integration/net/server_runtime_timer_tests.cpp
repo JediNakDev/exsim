@@ -74,7 +74,7 @@ struct ConnectedRuntime {
 
 }  // namespace
 
-TEST_CASE(server_runtime_timers, timer_passes_run_once_per_interval) {
+TEST_CASE(timer_passes_run_once_per_interval) {
     ConnectedRuntime connected(1);
     const std::uint64_t calls_before = gateway_timer_calls;
     const std::uint64_t started = common::monotonic_ns();

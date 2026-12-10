@@ -4,8 +4,8 @@
 // the core's SubmitResult, its fault state driven by admin commands, unbind
 // with cancel-on-disconnect, the shutdown hook, and FIX and unknown users.
 
-#include "ouch_test_harness.hpp"
-#include "../../../framework/alloc_counter.hpp"
+#include "test/exsim/gateway/ouch/ouch_test_harness.hpp"
+#include "test/framework/alloc_counter.hpp"
 #include "server/config.hpp"
 #include "server/admin/core_admin.hpp"
 #include "server/core/exchange_core.hpp"
@@ -185,7 +185,7 @@ bool reply_ends_with_ok(const std::string& reply) {
 
 }  // namespace
 
-TEST_CASE(gateway_ouch_core, directory_holds_only_wire_ouch_users) {
+TEST_CASE(directory_holds_only_wire_ouch_users) {
     CoreExchange exchange;
     CHECK_EQ(exchange.user_states.size(), 2u);
     CHECK(exchange.user_states.find(1) != nullptr);
@@ -207,7 +207,7 @@ TEST_CASE(gateway_ouch_core, directory_holds_only_wire_ouch_users) {
     CHECK(exchange.core.connection(1) == std::nullopt);
 }
 
-TEST_CASE(gateway_ouch_core, admin_faults_reject_and_drop_then_cancel_on_disconnect) {
+TEST_CASE(admin_faults_reject_and_drop_then_cancel_on_disconnect) {
     CoreExchange exchange;
     std::uint64_t alice_messages = 0;
     {
@@ -248,10 +248,10 @@ TEST_CASE(gateway_ouch_core, admin_faults_reject_and_drop_then_cancel_on_disconn
     CHECK_EQ(decode_ouch<ouch42::OrderCanceled>(frames[2]).reason, 'U');
 }
 
-// FIX QA R1: a connection's release unbinds only its own binding. The old
-// server loop unbound a requested disconnect itself; a newer login then bound
-// the session and the old connection's disconnect handler must not undo it.
-TEST_CASE(gateway_ouch_core, stale_connection_release_keeps_the_newer_binding) {
+// A connection's release unbinds only its own binding: when the server
+// releases a session early and a newer login binds it, the old connection's
+// disconnect handler must not undo that.
+TEST_CASE(stale_connection_release_keeps_the_newer_binding) {
     CoreExchange exchange;
     CoreSession alice(exchange);
     REQUIRE(alice.login("ALICE", "alicepw"));
@@ -284,7 +284,7 @@ TEST_CASE(gateway_ouch_core, stale_connection_release_keeps_the_newer_binding) {
     CHECK_EQ(exchange.core.engine().live_order_count(), 0u);
 }
 
-TEST_CASE(gateway_ouch_core, orders_outside_the_trading_day_are_rejected_exchange_closed) {
+TEST_CASE(orders_outside_the_trading_day_are_rejected_exchange_closed) {
     CoreExchange exchange;
     exchange.clock.day = kNineAm;  // before 09:30
     CoreSession bob(exchange);

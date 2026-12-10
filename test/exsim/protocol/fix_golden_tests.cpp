@@ -1,6 +1,8 @@
+// FIX 4.4 golden bytes: every message type the gateway sends or accepts.
+
 #include "test/exsim/protocol/fix44_decode.hpp"
-#include "../../framework/test.hpp"
-#include <protocol/fix44.hpp>
+#include "test/framework/test.hpp"
+#include "protocol/fix44.hpp"
 #include <random>
 using namespace exsim::protocol::fix44;
 static void check_uint(const Parser<>& parser, unsigned tag, std::uint64_t want) {
@@ -27,7 +29,7 @@ static void check_redecode(const Parser<>& parser, M& d, const Header& h, std::s
     auto n = encode(d, h, again, sizeof again);
     CHECK_EQ(encoded, std::string_view(again, n));
 }
-TEST_CASE(proto_fix_golden, Logon) {
+TEST_CASE(logon) {
     std::mt19937 random(123);
     Header h{"S", "T", 1, 0};
     for (unsigned run = 0; run < 25; ++run) {
@@ -44,7 +46,7 @@ TEST_CASE(proto_fix_golden, Logon) {
         CHECK_EQ(parser.get(141), "Y");
     }
 }
-TEST_CASE(proto_fix_golden, Heartbeat) {
+TEST_CASE(heartbeat) {
     std::mt19937 random(123);
     Header h{"S", "T", 1, 0};
     for (unsigned run = 0; run < 25; ++run) {
@@ -57,7 +59,7 @@ TEST_CASE(proto_fix_golden, Heartbeat) {
         CHECK_EQ(parser.get(112), "VALUE");
     }
 }
-TEST_CASE(proto_fix_golden, TestRequest) {
+TEST_CASE(test_request) {
     std::mt19937 random(123);
     Header h{"S", "T", 1, 0};
     for (unsigned run = 0; run < 25; ++run) {
@@ -69,7 +71,7 @@ TEST_CASE(proto_fix_golden, TestRequest) {
         CHECK_EQ(parser.get(112), "VALUE");
     }
 }
-TEST_CASE(proto_fix_golden, ResendRequest) {
+TEST_CASE(resend_request) {
     std::mt19937 random(123);
     Header h{"S", "T", 1, 0};
     for (unsigned run = 0; run < 25; ++run) {
@@ -83,7 +85,7 @@ TEST_CASE(proto_fix_golden, ResendRequest) {
         check_uint(parser, 16, m.end_sequence);
     }
 }
-TEST_CASE(proto_fix_golden, Reject) {
+TEST_CASE(reject) {
     std::mt19937 random(123);
     Header h{"S", "T", 1, 0};
     for (unsigned run = 0; run < 25; ++run) {
@@ -112,7 +114,7 @@ TEST_CASE(proto_fix_golden, Reject) {
         }
     }
 }
-TEST_CASE(proto_fix_golden, SequenceReset) {
+TEST_CASE(sequence_reset) {
     std::mt19937 random(123);
     Header h{"S", "T", 1, 0};
     for (unsigned run = 0; run < 25; ++run) {
@@ -126,7 +128,7 @@ TEST_CASE(proto_fix_golden, SequenceReset) {
         check_uint(parser, 36, m.new_sequence);
     }
 }
-TEST_CASE(proto_fix_golden, Logout) {
+TEST_CASE(logout) {
     std::mt19937 random(123);
     Header h{"S", "T", 1, 0};
     for (unsigned run = 0; run < 25; ++run) {
@@ -139,7 +141,7 @@ TEST_CASE(proto_fix_golden, Logout) {
         CHECK_EQ(parser.get(58), "VALUE");
     }
 }
-TEST_CASE(proto_fix_golden, NewOrderSingle) {
+TEST_CASE(new_order_single) {
     std::mt19937 random(123);
     Header h{"S", "T", 1, 0};
     for (unsigned run = 0; run < 25; ++run) {
@@ -174,7 +176,7 @@ TEST_CASE(proto_fix_golden, NewOrderSingle) {
         CHECK_EQ(parser.get(7928), "B");
     }
 }
-TEST_CASE(proto_fix_golden, OrderCancelRequest) {
+TEST_CASE(order_cancel_request) {
     std::mt19937 random(123);
     Header h{"S", "T", 1, 0};
     for (unsigned run = 0; run < 25; ++run) {
@@ -194,7 +196,7 @@ TEST_CASE(proto_fix_golden, OrderCancelRequest) {
         CHECK_EQ(parser.get(60), "19700101-00:00:00.000");
     }
 }
-TEST_CASE(proto_fix_golden, OrderCancelReplaceRequest) {
+TEST_CASE(order_cancel_replace_request) {
     std::mt19937 random(123);
     Header h{"S", "T", 1, 0};
     for (unsigned run = 0; run < 25; ++run) {
@@ -221,7 +223,7 @@ TEST_CASE(proto_fix_golden, OrderCancelReplaceRequest) {
         CHECK_EQ(parser.get(60), "19700101-00:00:00.000");
     }
 }
-TEST_CASE(proto_fix_golden, OrderMassCancelRequest) {
+TEST_CASE(order_mass_cancel_request) {
     std::mt19937 random(123);
     Header h{"S", "T", 1, 0};
     for (unsigned run = 0; run < 25; ++run) {
@@ -238,7 +240,7 @@ TEST_CASE(proto_fix_golden, OrderMassCancelRequest) {
         CHECK_EQ(parser.get(55), "VALUE");
     }
 }
-TEST_CASE(proto_fix_golden, ExecutionReport) {
+TEST_CASE(execution_report) {
     std::mt19937 random(123);
     Header h{"S", "T", 1, 0};
     for (unsigned run = 0; run < 25; ++run) {
@@ -296,7 +298,7 @@ TEST_CASE(proto_fix_golden, ExecutionReport) {
         }
     }
 }
-TEST_CASE(proto_fix_golden, OrderCancelReject) {
+TEST_CASE(order_cancel_reject) {
     std::mt19937 random(123);
     Header h{"S", "T", 1, 0};
     for (unsigned run = 0; run < 25; ++run) {
@@ -331,7 +333,7 @@ TEST_CASE(proto_fix_golden, OrderCancelReject) {
         }
     }
 }
-TEST_CASE(proto_fix_golden, OrderMassCancelReport) {
+TEST_CASE(order_mass_cancel_report) {
     std::mt19937 random(123);
     Header h{"S", "T", 1, 0};
     for (unsigned run = 0; run < 25; ++run) {
@@ -363,7 +365,7 @@ TEST_CASE(proto_fix_golden, OrderMassCancelReport) {
         }
     }
 }
-TEST_CASE(proto_fix_golden, ExecutionReportWithoutPrice) {
+TEST_CASE(execution_report_without_price) {
     Header h{"S", "T", 1, 0};
     ExecutionReport m, d;
     char b[2048], again[2048];
@@ -386,7 +388,7 @@ TEST_CASE(proto_fix_golden, ExecutionReportWithoutPrice) {
     auto n2 = encode(d, h, again, sizeof again);
     CHECK_EQ(std::string_view(b, n), std::string_view(again, n2));
 }
-TEST_CASE(proto_fix_golden, BusinessMessageReject) {
+TEST_CASE(business_message_reject) {
     Header h{"S", "T", 7, 0};
     BusinessMessageReject m, d;
     char b[2048], again[2048];

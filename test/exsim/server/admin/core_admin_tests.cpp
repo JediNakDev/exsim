@@ -31,7 +31,7 @@ std::size_t deliver_packets(md::PacketFaultInjector& injector, std::size_t packe
 
 }  // namespace
 
-TEST_CASE(server_core_admin, phase_star_applies_to_every_instrument) {
+TEST_CASE(phase_star_applies_to_every_instrument) {
     RecordingHarness h(parse_test_config());
     CHECK_EQ(h.admin("phase * continuous"),
              std::string("AAPL CONTINUOUS -> CONTINUOUS\nMSFT PRE_OPEN -> CONTINUOUS\nOK\n"));
@@ -39,7 +39,7 @@ TEST_CASE(server_core_admin, phase_star_applies_to_every_instrument) {
     CHECK_EQ(h.recorder.batch_count(), 1u);  // one SetPhase{instrument 0}, one batch
 }
 
-TEST_CASE(server_core_admin, phase_errors) {
+TEST_CASE(phase_errors) {
     RecordingHarness h(parse_test_config());
     CHECK_EQ(h.admin("phase NOPE halted"), std::string("ERR unknown instrument NOPE\n"));
     CHECK_EQ(h.admin("phase TOOLONGSYMBOL halted"), std::string("ERR unknown instrument TOOLONGSYMBOL\n"));
@@ -48,7 +48,7 @@ TEST_CASE(server_core_admin, phase_errors) {
     CHECK_EQ(h.admin("phase AAPL continuous"), std::string("ERR exchange is shut down\n"));
 }
 
-TEST_CASE(server_core_admin, book_prints_a_price_ladder) {
+TEST_CASE(book_prints_a_price_ladder) {
     RecordingHarness h(parse_test_config());
     CHECK_EQ(h.admin("book AAPL"), std::string("book AAPL phase=CONTINUOUS\n(empty)\nOK\n"));
     REQUIRE_EQ(h.core.submit(limit_order(1, 1, kAapl, Side::SELL, 1'500'100, 100)), SubmitResult::Applied);
@@ -77,7 +77,7 @@ TEST_CASE(server_core_admin, book_prints_a_price_ladder) {
     CHECK(!contains(reply, "(empty)"));
 }
 
-TEST_CASE(server_core_admin, status_reports_every_part_of_the_core) {
+TEST_CASE(status_reports_every_part_of_the_core) {
     RecordingHarness h(parse_test_config());
     REQUIRE(h.core.bind(1, 42));
     REQUIRE_EQ(h.core.submit(limit_order(1, 1, kAapl, Side::BUY, 1'499'900, 30)), SubmitResult::Applied);
@@ -101,7 +101,7 @@ TEST_CASE(server_core_admin, status_reports_every_part_of_the_core) {
     CHECK(ends_with_ok(reply));
 }
 
-TEST_CASE(server_core_admin, md_one_shot_faults_reach_the_injector) {
+TEST_CASE(md_one_shot_faults_reach_the_injector) {
     RecordingHarness h(parse_test_config());
     md::PacketFaultInjector& injector = h.market_data.injector;
 
@@ -125,7 +125,7 @@ TEST_CASE(server_core_admin, md_one_shot_faults_reach_the_injector) {
     CHECK_EQ(injector.stats().reordered, 1u);
 }
 
-TEST_CASE(server_core_admin, md_rate_configures_random_faults) {
+TEST_CASE(md_rate_configures_random_faults) {
     RecordingHarness h(parse_test_config());
     const std::string reply = h.admin("fault md rate drop=1000 dup=20 reorder=300 delay=4 seed=9");
     CHECK(contains(reply, "md faults drop_ppm=1000 dup_ppm=20 reorder_ppm=300 delay=4 seed=9 "));
@@ -138,14 +138,14 @@ TEST_CASE(server_core_admin, md_rate_configures_random_faults) {
     CHECK_EQ(configured.seed, 9u);
 }
 
-TEST_CASE(server_core_admin, user_fault_errors) {
+TEST_CASE(user_fault_errors) {
     RecordingHarness h(parse_test_config());
     CHECK_EQ(h.admin("fault user NOBODY reject 1"), std::string("ERR unknown user NOBODY\n"));
     CHECK_EQ(h.admin("fault user ALICE disconnect"), std::string("ERR user ALICE is not connected\n"));
     CHECK(!h.core.has_disconnect_requests());
 }
 
-TEST_CASE(server_core_admin, shutdown_closes_every_instrument_once) {
+TEST_CASE(shutdown_closes_every_instrument_once) {
     RecordingHarness h(parse_test_config());
     REQUIRE_EQ(h.core.submit(limit_order(1, 1, kAapl, Side::BUY, 1'499'900, 30)), SubmitResult::Applied);
     CHECK_EQ(h.admin("shutdown"), std::string("all instruments closed\nOK\n"));
@@ -165,7 +165,7 @@ TEST_CASE(server_core_admin, shutdown_closes_every_instrument_once) {
     CHECK(contains(h.admin("status"), "exchange EXSIM shutdown=yes\n"));
 }
 
-TEST_CASE(server_core_admin, shutdown_at_the_last_nanosecond_reports_close_not_applied) {
+TEST_CASE(shutdown_at_the_last_nanosecond_reports_close_not_applied) {
     RecordingHarness h(parse_test_config("[exchange]\ntrading_day_end = 16:00\n"));
     const Timestamp day_end = 16 * 3600 * kSecond;
     h.clock.day = day_end - 1;
@@ -176,7 +176,7 @@ TEST_CASE(server_core_admin, shutdown_at_the_last_nanosecond_reports_close_not_a
     CHECK_EQ(h.recorder.sessions_shutdown_calls, 1u);
 }
 
-TEST_CASE(server_core_admin, phase_for_one_instrument) {
+TEST_CASE(phase_for_one_instrument) {
     RecordingHarness h(parse_test_config());
     CHECK_EQ(h.admin("phase AAPL halted"), std::string("AAPL CONTINUOUS -> HALTED\nOK\n"));
     CHECK(h.core.engine().phase(kAapl) == Phase::Halted);
