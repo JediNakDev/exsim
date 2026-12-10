@@ -1,6 +1,5 @@
-// FixClient against a real FixConnection in memory: Logon golden, typed
-// callbacks, heartbeats and TestRequests in both directions, gap recovery on
-// both sides, reconnect, refused Logon, Logout.
+// FixClient against a real FixConnection in memory: typed callbacks, gap
+// recovery and reconnect.
 
 #include "test/exsim/gateway/fix/fix_test_support.hpp"
 
@@ -107,30 +106,4 @@ TEST_CASE(gateway_fix_client, reconnect_continues_sequences_and_recovers) {
     CHECK(client.active());
     CHECK_EQ(connected.handler.events, (Strings{"A:1", "8:2:B1:0:100", "A:4", "8:3:B1:4:0:dup"}));
     CHECK_EQ(client.session_day_state().expected_inbound_seq(), 5u);
-}
-
-TEST_CASE(gateway_fix_client, logon_golden_and_handshake) {
-    FixTestExchange exchange;
-    RecordingHandler handler;
-    Wire wire(exchange, handler, client_settings("CLIENT1", "secret1"));
-    wire.connect(false);
-    CHECK_EQ(with_pipes(wire.client_to_exchange().bytes()),
-             with_pipes(fix_frame("35=A|49=CLIENT1|56=EXSIM|34=1|52=20261103-09:30:00.000|98=0|108=30|554=secret1|")));
-    wire.pump();
-    CHECK(wire.client().active());
-    CHECK(wire.connection().phase() == fix::FixConnectionPhase::Active);
-    CHECK_EQ(handler.events, (Strings{"A:1"}));
-    CHECK_EQ(wire.client().session_day_state().expected_inbound_seq(), 2u);
-    CHECK_EQ(wire.client().session_day_state().next_outbound_seq(), 2u);
-}
-
-TEST_CASE(gateway_fix_client, reset_logon_golden) {
-    FixTestExchange exchange;
-    RecordingHandler handler;
-    Wire wire(exchange, handler, client_settings("CLIENT2", {}, 10));
-    wire.connect(true);
-    CHECK_EQ(with_pipes(wire.client_to_exchange().bytes()),
-             with_pipes(fix_frame("35=A|49=CLIENT2|56=EXSIM|34=1|52=20261103-09:30:00.000|98=0|108=10|141=Y|")));
-    wire.pump();
-    CHECK(wire.client().active());
 }

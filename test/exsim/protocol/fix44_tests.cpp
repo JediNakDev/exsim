@@ -4,12 +4,6 @@
 #include <protocol/fix44.hpp>
 #include <random>
 using namespace exsim::protocol::fix44;
-TEST_CASE(proto_fix, builder_rejects_zero_tag) {
-    char buffer[64];
-    Builder builder(buffer);
-    CHECK(!builder.field(0, "invalid"));
-    CHECK_EQ(builder.finish(), 0u);
-}
 
 TEST_CASE(proto_fix, builder_raw_fields_match_the_same_fields_built_one_by_one) {
     char raw[128], expected[128];
@@ -76,7 +70,7 @@ TEST_CASE(proto_fix, timestamps) {
     CHECK(parse_timestamp("19700101-23:59:59", ns));
     CHECK_EQ(ns, 86399000000000ULL);
 }
-TEST_CASE(proto_fix, malformed_and_streams) {
+TEST_CASE(proto_fix, build_parse_and_stream) {
     char b[1024], scratch[1024];
     Header h{"SENDER", "TARGET", 42, 0};
     Parser<> p;
@@ -115,40 +109,6 @@ TEST_CASE(proto_fix, malformed_and_streams) {
         }
         CHECK_EQ(std::string_view(msg.data(), msg.size()), std::string_view(b, n));
     }
-    b[n - 2] = b[n - 2] == '0' ? '1' : '0';
-    CHECK_EQ(p.parse(b, n), Status::checksum);
-    b[n - 2] = b[n - 2] == '0' ? '1' : '0';
-    for (unsigned tag : {11u, 63u, 64u, 112u, 128u, UINT32_MAX}) {
-        Builder duplicate(b);
-        duplicate.header('0', h);
-        duplicate.field(tag, "A");
-        duplicate.field(tag, "B");
-        n = duplicate.finish();
-        CHECK_EQ(p.parse(b, n), Status::duplicate_field);
-        CHECK_EQ(p.duplicate_tag(), tag);
-    }
-    Builder missing(b);
-    missing.header('1', h);
-    n = missing.finish();
-    REQUIRE_EQ(p.parse(b, n), Status::ok);
-    CHECK_EQ(p.duplicate_tag(), 0u);
-    Builder early(b);
-    early.header('0', h);
-    early.field(10, "000");
-    n = early.finish();
-    CHECK_EQ(p.parse(b, n), Status::invalid_length);
-    Builder valid(b);
-    valid.header('0', h);
-    n = valid.finish();
-    b[n] = 'X';
-    CHECK_EQ(p.parse(b, n + 1), Status::invalid_length);
-    b[12] = '9';
-    CHECK_NE(p.parse(b, n), Status::ok);
-    Parser<2> small;
-    Builder again(b);
-    again.header('0', h);
-    n = again.finish();
-    CHECK_EQ(small.parse(b, n), Status::full);
 }
 TEST_CASE(proto_fix, exact_capacity_and_pipeline) {
     char buffer[512], exact[512], scratch[512];

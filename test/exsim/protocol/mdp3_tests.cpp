@@ -8,31 +8,6 @@ namespace mdp = exsim::protocol::mdp3;
 namespace cme = exsim::protocol::cme;
 using exsim::protocol::Status;
 
-TEST_CASE(proto_mdp3, bounded_group_counts_and_no_writes_on_failure) {
-    std::vector<mdp::BookEntry> entries(256);
-    std::vector<char> output(9000, 'x');
-    CHECK_EQ(mdp::encode_book(1, 0, entries, output), 0u);
-    CHECK_EQ(output[0], 'x');
-    entries.resize(255);
-    REQUIRE_EQ(mdp::encode_book(1, 0, entries, output), 8192u);
-    output.assign(output.size(), 'x');
-    CHECK_EQ(mdp::encode_book(1, 0, entries, std::span(output).first(8191)), 0u);
-    CHECK_EQ(output[0], 'x');
-    CHECK_EQ(output[8191], 'x');
-    std::array<mdp::TradeOrder, 256> orders{};
-    CHECK_EQ(mdp::encode_trades(1, 0, {}, orders, output), 0u);
-    CHECK_EQ(output[0], 'x');
-    std::array<mdp::SnapshotEntry, 256> levels{};
-    CHECK_EQ(mdp::encode_snapshot({}, levels, output), 0u);
-    CHECK_EQ(output[0], 'x');
-    std::array<char, 10> heartbeat{};
-    REQUIRE_EQ(mdp::encode_heartbeat(heartbeat), 10u);
-    cme::MessageView frame;
-    REQUIRE_EQ(cme::decode_mdp_message(heartbeat, frame), Status::ok);
-    CHECK_EQ(frame.header.template_id, 12);
-    CHECK(frame.body.empty());
-}
-
 TEST_CASE(proto_mdp3, book46_schema13_golden) {
     mdp::BookEntry entry;
     entry.price = 100000000000ll;

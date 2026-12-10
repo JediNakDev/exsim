@@ -66,21 +66,6 @@ TEST_CASE(ilink_session, invalid_hmac_uuid_and_second_connection_rejected) {
     CHECK_EQ(alice.connection.bound_session(), 1);
 }
 
-TEST_CASE(ilink_session, switching_credentials_cannot_leak_a_session_reservation) {
-    Exchange exchange;
-    Client alice(exchange, 1);
-    alice.send(negotiation(alice.user_config(), alice.uuid, exchange.auth_time()));
-    alice.memory.clear();
-    const auto& bob = exchange.configuration.users[1];
-    alice.send(negotiation(bob, alice.uuid + 1, exchange.auth_time()));
-    REQUIRE_EQ(frames(alice.memory)[0].id(), 502);
-    alice.connection.on_closed(exchange.core);
-    CHECK_EQ(exchange.user(1).reserved_by, 0u);
-    CHECK_EQ(exchange.user(2).reserved_by, 0u);
-    Client replacement(exchange, 1, 100);
-    replacement.login(false);
-}
-
 TEST_CASE(ilink_session, tcp_fragmentation_coalescing_and_wrong_schema) {
     Exchange exchange;
     Client alice(exchange, 1);

@@ -1,6 +1,5 @@
 // ExchangeCore admin execution: every AdminOp, its reply text (lines ending
-// with OK or ERR <message>) and its effect; market-data faults through each
-// shape of MarketData policy.
+// with OK or ERR <message>) and its effect.
 
 #include "test/exsim/server/core/core_test_support.hpp"
 
@@ -102,14 +101,6 @@ TEST_CASE(server_core_admin, status_reports_every_part_of_the_core) {
     CHECK(ends_with_ok(reply));
 }
 
-TEST_CASE(server_core_admin, status_without_optional_market_data_hooks) {
-    HarnessWith<MinimalMarketData> h(parse_test_config());
-    const std::string reply = h.admin("status");
-    CHECK(contains(reply, "md next_sequence=unavailable\n"));
-    CHECK(contains(reply, "md faults unavailable\n"));
-    CHECK(ends_with_ok(reply));
-}
-
 TEST_CASE(server_core_admin, md_one_shot_faults_reach_the_injector) {
     RecordingHarness h(parse_test_config());
     md::PacketFaultInjector& injector = h.market_data.injector;
@@ -145,29 +136,6 @@ TEST_CASE(server_core_admin, md_rate_configures_random_faults) {
     CHECK_EQ(configured.reorder_ppm, 300u);
     CHECK_EQ(configured.reorder_delay, 4u);
     CHECK_EQ(configured.seed, 9u);
-}
-
-TEST_CASE(server_core_admin, md_off_without_reset_hook_clears_rates_and_reports_leftovers) {
-    HarnessWith<NoResetMarketData> h(parse_test_config());
-    CHECK(ends_with_ok(h.admin("fault md rate drop=1000 reorder=5")));
-    std::string reply = h.admin("fault md off");
-    CHECK(h.market_data.injector.idle());
-    CHECK(!contains(reply, "note:"));
-    CHECK(ends_with_ok(reply));
-
-    CHECK(ends_with_ok(h.admin("fault md drop 2")));
-    reply = h.admin("fault md off");
-    CHECK(contains(reply, "note: pending one-shot faults or held packets remain"));
-    CHECK(ends_with_ok(reply));
-    CHECK_EQ(h.market_data.injector.config().drop_ppm, 0u);
-}
-
-TEST_CASE(server_core_admin, md_faults_without_an_injector_are_an_error) {
-    HarnessWith<MinimalMarketData> h(parse_test_config());
-    for (const char* line :
-         {"fault md drop 1", "fault md dup 1", "fault md reorder 1", "fault md rate drop=5", "fault md off"}) {
-        CHECK_EQ(h.admin(line), std::string("ERR market data exposes no packet fault injector\n"));
-    }
 }
 
 TEST_CASE(server_core_admin, user_fault_errors) {

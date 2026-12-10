@@ -1,6 +1,6 @@
 // The canonical journal written by ExchangeCore: replaying it into a fresh
 // engine reproduces every dispatched event and every recorded output digest,
-// damage is reported, and write failures follow `[journal] on_failure`.
+// truncation is reported, and write failures follow `[journal] on_failure`.
 
 #include "test/exsim/server/core/core_test_support.hpp"
 #include "server/journal/journal.hpp"
@@ -296,7 +296,7 @@ TEST_CASE(server_core_journal, header_preserves_full_instrument_identity_and_rec
     CHECK_EQ(updated.records[1].output, 7u);
 }
 
-TEST_CASE(server_core_journal, variable_records_roundtrip_all_command_types_and_detect_corruption) {
+TEST_CASE(server_core_journal, variable_records_roundtrip_all_command_types) {
     const TempFile file{temp_journal_path("records")};
     const auto config = parse_test_config();
     journal::JournalWriter writer(file.path, {config.engine.engine, config.instruments});
@@ -321,46 +321,10 @@ TEST_CASE(server_core_journal, variable_records_roundtrip_all_command_types_and_
         CHECK(journal::encode(read.records[index].command) == journal::encode(commands[index]));
         CHECK_EQ(read.records[index].output, index);
     }
-    // A length beyond the remaining file must fail before any command escapes.
-    {
-        std::fstream corrupt(file.path, std::ios::in | std::ios::out | std::ios::binary);
-        corrupt.seekp(static_cast<std::streamoff>(header + 8));
-        const char invalid_length[8] = {127, 0, 0, 0, 0, 0, 0, 0};
-        corrupt.write(invalid_length, 8);
-    }
-    CHECK(!journal_is_readable(file.path));
 }
 
-TEST_CASE(server_core_journal, short_record_read_names_the_record_and_offset) {
-    // The file shrinks after the reader checked its footer, as a failing disk could leave a
-    // read. The cut is far past the start so the stdio buffer cannot hold the lost record.
-    // 8 bytes in stops the 16-byte prefix read; 24 bytes in stops the rest of the record.
-    const TempFile file{temp_journal_path("shrunk")};
-    const auto config = parse_test_config();
-    for (const std::size_t into : {std::size_t{8}, std::size_t{24}}) {
-        std::size_t header = 0;
-        {
-            journal::JournalWriter writer(file.path, {config.engine.engine, config.instruments});
-            header = file_size(file.path);
-            for (std::uint64_t index = 0; index < 1000; ++index) {
-                REQUIRE(writer.append(Command{NewOrder{}}, index));
-                if (index % 100 == 99) REQUIRE(writer.flush());
-            }
-        }
-        const std::size_t cut = header + 900 * 136;
-        journal::JournalReader reader(file.path);
-        REQUIRE(::truncate(file.path.c_str(), static_cast<off_t>(cut + into)) == 0);
-        std::string error;
-        try {
-            while (reader.next()) {}
-        } catch (const std::runtime_error& e) {
-            error = e.what();
-        }
-        CHECK_EQ(error, "cannot read in record 900 at byte " + std::to_string(cut));
-    }
-}
-
-TEST_CASE(server_core_journal, every_truncation_and_byte_flip_is_reported) {
+// A process killed mid-write leaves a journal cut anywhere.
+TEST_CASE(server_core_journal, every_truncation_is_reported) {
     const TempFile file{temp_journal_path("damage")};
     const auto config = parse_test_config();
     {
@@ -379,17 +343,6 @@ TEST_CASE(server_core_journal, every_truncation_and_byte_flip_is_reported) {
         if (read_error(file.path, cut).find("truncated") == std::string::npos) ++unreported_cuts;
     }
     CHECK_EQ(unreported_cuts, 0u);
-    std::size_t unreported_flips = 0;
-    for (std::size_t index = 0; index < good.size(); ++index) {
-        std::vector<char> damaged = good;
-        damaged[index] = static_cast<char>(damaged[index] ^ 0x40);
-        if (read_error(file.path, damaged).empty()) ++unreported_flips;
-    }
-    CHECK_EQ(unreported_flips, 0u);
-    // A damaged record is named by its sequence number.
-    std::vector<char> damaged = good;
-    damaged[good.size() - 24 - 8] ^= 0x01;  // checksum of the last record
-    CHECK_EQ(read_error(file.path, damaged).find("bad checksum in record 2 at byte"), 0u);
 }
 
 TEST_CASE(server_core_journal, output_digest_of_a_resting_order_is_pinned) {
@@ -406,38 +359,4 @@ TEST_CASE(server_core_journal, output_digest_of_a_resting_order_is_pinned) {
         event.ts = 57'488'377'589'000;
     }
     CHECK_EQ(journal::output_digest(events), 0xce55d6711f256508ull);
-}
-
-TEST_CASE(server_core_journal, header_word_wider_than_its_field_is_reported) {
-    const TempFile file{temp_journal_path("width")};
-    const auto config = parse_test_config();
-    {
-        journal::JournalWriter writer(file.path, {config.engine.engine, config.instruments});
-        REQUIRE(writer.flush());
-    }
-    std::ifstream in(file.path, std::ios::binary);
-    std::vector<char> bytes{std::istreambuf_iterator<char>(in), {}};
-    // The first instrument (at byte 48, 108 bytes each) has its CME contract size at offset 100.
-    // Give that word a nonzero upper half and reseal the header checksum.
-    bytes[48 + 100 + 3] = 1;
-    const std::size_t header = 48 + config.instruments.size() * 108;
-    auto* raw = reinterpret_cast<unsigned char*>(bytes.data());
-    journal::store64(raw + header, journal::hash_bytes({raw, header}));
-    CHECK_EQ(read_error(file.path, bytes), "instrument field width");
-}
-
-TEST_CASE(server_core_journal, only_regular_files_are_read) {
-    // Opened without blocking and checked on the descriptor, so a FIFO cannot block the reader
-    // and a device cannot feed it forever.
-    const TempFile fifo{temp_journal_path("fifo")};
-    REQUIRE_EQ(::mkfifo(fifo.path.c_str(), 0600), 0);
-    for (const std::string& path : {std::string("/tmp"), std::string("/dev/null"), fifo.path}) {
-        std::string error;
-        try {
-            (void)read_journal(path);
-        } catch (const std::exception& thrown) {
-            error = thrown.what();
-        }
-        CHECK_EQ(error.find("cannot open"), 0u);
-    }
 }

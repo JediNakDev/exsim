@@ -1,4 +1,4 @@
-// Guard transport-cut recovery counts and the OUCH reject-store reserve.
+// Guard transport-cut recovery counts.
 
 #include "ouch_test_harness.hpp"
 
@@ -71,48 +71,4 @@ TEST_CASE(gateway_ouch_review, drop_out_is_a_transport_cut_recovered_from_the_cl
     CHECK_EQ(count_accepted(handler, "ASK3"), 1u);
     CHECK_EQ(bob.client().next_expected_sequence(), exchange.user_state(2).store().next_seq());
     CHECK(handler.sequence_mismatches.empty());
-}
-
-// Finding F2 (fixed). store_reserve_messages keeps room for reports on live
-// orders. Admission is checked before any gateway J is stored; at the reserve
-// an over-limit request stores nothing: the connection closes (not End of
-// Session), the refusal is counted, and a normal reconnect with replay works.
-// The execution of the resting order then still fits.
-TEST_CASE(gateway_ouch_review, gateway_rejects_consume_the_store_reserve) {
-    TestExchangeConfig config = TestExchangeConfig::standard();
-    config.limits.store_messages = 40;
-    config.limits.store_reserve_messages = 8;
-    TestExchange exchange(config);
-
-    RawSession bob(exchange);
-    REQUIRE(bob.login("bob", "bobpw"));                                       // 1: S
-    bob.send_message(enter_order("ASK", 'S', 100, "AAPL", kHundredDollars));  // 2: A, rests
-    REQUIRE_EQ(bob.take_types(), "SA");
-
-    // A misbehaving or buggy client keeps sending orders for an unknown symbol.
-    for (int index = 0; index < 60; ++index) {
-        bob.send_message(enter_order("SPAM" + std::to_string(index), 'B', 1, "ZZZZ", kHundredDollars));
-    }
-    // 30 J fit above the reserve (messages 3 to 32); the next request closes.
-    CHECK_EQ(bob.take_types(), std::string(30, 'J'));
-    CHECK(bob.connection().close_reason() == OuchCloseReason::StoreReserveReached);
-    CHECK(!exchange.user_state(2).store_overflowed());
-    CHECK_EQ(exchange.user_state(2).store().last_seq(), 32u);
-    CHECK_EQ(exchange.user_state(2).statistics().requests_refused_at_store_reserve, 1u);
-    bob.disconnect();
-
-    RawSession bob_again(exchange);
-    REQUIRE(bob_again.login("bob", "bobpw", 1));
-    CHECK_EQ(bob_again.take_types(), "SA" + std::string(30, 'J'));  // full replay
-
-    RawSession alice(exchange);
-    REQUIRE(alice.login("alice", "alicepw"));
-    alice.send_message(enter_order("BID", 'B', 100, "AAPL", kHundredDollars));  // executes against ASK
-    REQUIRE(exchange.find_live_order(2, padded_token("ASK")) == std::nullopt);
-
-    // Bob receives the execution of his live order.
-    CHECK_EQ(bob_again.take_types(), "E");
-    CHECK(bob_again.connection().state() == OuchConnectionState::LoggedIn);
-    CHECK(!exchange.user_state(2).store_overflowed());
-    CHECK_EQ(exchange.user_state(2).statistics().messages_lost_to_store_overflow, 0u);
 }

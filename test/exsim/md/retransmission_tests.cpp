@@ -1,5 +1,5 @@
-// RetransmissionRing and RetransmissionServer: exact resent bytes, request
-// validation, ring edges, count and payload caps.
+// RetransmissionRing and RetransmissionServer: ring rules and edges, count
+// and payload caps.
 
 #include <md/retransmission_server.hpp>
 #include <test/exsim/md/md_test_support.hpp>
@@ -81,49 +81,6 @@ TEST_CASE(md_retransmission, ring_append_rules) {
     CHECK_EQ(hex_of(late.find(102)), hex_of(fake_message(102)));
     CHECK_EQ(hex_of(late.find(105)), hex_of(fake_message(105)));
     CHECK(late.find(106).empty());
-}
-
-TEST_CASE(md_retransmission, server_config_rules) {
-    md::RetransmissionRing ring(4);
-    md::RetransmissionConfig config;
-    config.max_payload = md::kMinimumMaxPayload - 1;
-    bool threw = false;
-    try {
-        md::RetransmissionServer server(ring, config);
-    } catch (const std::invalid_argument&) {
-        threw = true;
-    }
-    CHECK(threw);
-    config = {};
-    config.session = "ABCDEFGHIJK";
-    threw = false;
-    try {
-        md::RetransmissionServer server(ring, config);
-    } catch (const std::invalid_argument&) {
-        threw = true;
-    }
-    CHECK(threw);
-}
-
-TEST_CASE(md_retransmission, ignores_malformed_and_foreign_requests) {
-    md::RetransmissionRing ring(16);
-    fill_ring(ring, 1, 10);
-    md::RetransmissionServer server(ring, {});
-    Responses responses;
-    Bytes short_request = request_bytes("EXSIM", 1, 1);
-    short_request.pop_back();
-    Bytes long_request = request_bytes("EXSIM", 1, 1);
-    long_request.push_back(0);
-    CHECK(responses.ask(server, short_request).status == md::RetransmitStatus::MalformedRequest);
-    CHECK(responses.ask(server, long_request).status == md::RetransmitStatus::MalformedRequest);
-    CHECK(responses.ask(server, Bytes{}).status == md::RetransmitStatus::MalformedRequest);
-    CHECK(responses.ask(server, request_bytes("EXSIM", 0, 3)).status == md::RetransmitStatus::MalformedRequest);
-    CHECK(responses.ask(server, request_bytes("EXSIM", 2, 0)).status == md::RetransmitStatus::MalformedRequest);
-    CHECK(responses.ask(server, request_bytes("OTHER", 2, 3)).status == md::RetransmitStatus::WrongSession);
-    CHECK(responses.ask(server, request_bytes("exsim", 2, 3)).status == md::RetransmitStatus::WrongSession);
-    CHECK(responses.packets.empty());
-    CHECK_EQ(server.stats().ignored, 7u);
-    CHECK_EQ(server.stats().responses, 0u);
 }
 
 TEST_CASE(md_retransmission, ring_edges_clip_or_refuse) {

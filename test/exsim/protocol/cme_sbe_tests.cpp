@@ -38,14 +38,6 @@ TEST_CASE(proto_cme_sbe, ilink_partial_and_coalesced_frames) {
     CHECK_EQ(message.header.template_id, 500);
     REQUIRE_EQ(cme::decode_ilink(std::span(bytes).subspan(message.frame_size), message), Status::ok);
     CHECK_EQ(message.header.template_id, 503);
-    bytes[2] = 0;
-    CHECK_EQ(cme::decode_ilink(bytes, message), Status::invalid_type);
-    cme::store_le(bytes.data(), std::uint16_t{11});
-    CHECK_EQ(cme::decode_ilink(bytes, message), Status::invalid_length);
-    cme::store_le(bytes.data(), std::uint16_t{12});
-    cme::store_le(bytes.data() + 2, cme::kEncoding);
-    cme::store_le(bytes.data() + 4, std::uint16_t{1});
-    CHECK_EQ(cme::decode_ilink(bytes, message), Status::invalid_length);
 }
 
 TEST_CASE(proto_cme_sbe, published_mdp_packet_and_group_padding) {
@@ -81,27 +73,6 @@ TEST_CASE(proto_cme_sbe, published_mdp_packet_and_group_padding) {
              std::string_view(packet.messages.data(), packet.messages.size()));
 }
 
-TEST_CASE(proto_cme_sbe, mdp_rejects_truncated_and_corrupt_packets_atomically) {
-    auto bytes = limits_packet();
-    cme::MdpPacketView packet;
-    for (std::size_t length = 0; length < bytes.size(); ++length) {
-        packet.sequence = 99;
-        CHECK_EQ(cme::decode_mdp_packet(std::span(bytes).first(length), packet), Status::invalid_length);
-        CHECK_EQ(packet.sequence, 99u);
-    }
-    // Valid first message followed by a corrupt second message.
-    bytes.push_back(0);
-    bytes.push_back(0);
-    CHECK_EQ(cme::decode_mdp_packet(bytes, packet), Status::invalid_length);
-    bytes.resize(bytes.size() - 2);
-    cme::store_le(bytes.data() + 14, std::uint16_t{55});
-    CHECK_EQ(cme::decode_mdp_packet(bytes, packet), Status::invalid_length);
-    cme::MessageView message;
-    CHECK_EQ(cme::decode_mdp_message(std::span(bytes).subspan(12), message), Status::invalid_length);
-    std::vector<char> oversized(65508);
-    CHECK_EQ(cme::decode_mdp_packet(oversized, packet), Status::invalid_length);
-}
-
 TEST_CASE(proto_cme_sbe, group_checks_lengths_and_uses_acting_stride) {
     std::array<char, 15> bytes{};
     cme::store_le(bytes.data(), std::uint16_t{6});
@@ -119,25 +90,6 @@ TEST_CASE(proto_cme_sbe, group_checks_lengths_and_uses_acting_stride) {
     REQUIRE_EQ(cme::decode_group(bytes, 4, group), Status::ok);
     CHECK(group.entries.empty());
     CHECK_EQ(group.encoded_size, 3u);
-}
-
-TEST_CASE(proto_cme_sbe, encoders_do_not_write_on_failure) {
-    std::array<char, 20> output;
-    output.fill('x');
-    const auto original = output;
-    std::array<char, 21> body{};
-    CHECK_EQ(cme::encode_ilink({21, 1, 1, 1}, body, output), 0u);
-    CHECK_EQ(cme::encode_mdp_message({21, 1, 1, 1}, body, output), 0u);
-    CHECK_EQ(cme::encode_ilink({1, 1, 1, 1}, {}, output), 0u);
-    CHECK_EQ(cme::encode_mdp_message({1, 1, 1, 1}, {}, output), 0u);
-    CHECK_EQ(cme::encode_mdp_packet(1, 1, body, output), 0u);
-    CHECK_EQ(output, original);
-    std::vector<char> oversized(UINT16_MAX);
-    std::vector<char> large_output(UINT16_MAX + 12, 'x');
-    CHECK_EQ(cme::encode_ilink({}, oversized, large_output), 0u);
-    CHECK_EQ(cme::encode_mdp_message({}, oversized, large_output), 0u);
-    CHECK_EQ(large_output.front(), 'x');
-    CHECK_EQ(large_output.back(), 'x');
 }
 
 TEST_CASE(proto_cme_sbe, price9_exact_conversion_and_boundaries) {

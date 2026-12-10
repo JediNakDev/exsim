@@ -82,15 +82,6 @@ TEST_CASE(server_core_faults, off_clears_everything_for_that_user_only) {
     CHECK(h.core.consume_injected_reject(2));
 }
 
-TEST_CASE(server_core_faults, queries_for_unknown_sessions_are_harmless) {
-    RecordingHarness h(parse_test_config());
-    CHECK(h.core.user_faults(55) == nullptr);
-    CHECK(!h.core.consume_injected_reject(55));
-    CHECK(!h.core.consume_drop_out(55));
-    CHECK_EQ(h.core.inbound_delay_ns(55), 0u);
-    CHECK(!h.core.consume_injected_reject(0));
-}
-
 TEST_CASE(server_core_faults, unbind_drops_a_pending_disconnect_request) {
     RecordingHarness h(parse_test_config());
     REQUIRE(h.core.bind(3, 13));

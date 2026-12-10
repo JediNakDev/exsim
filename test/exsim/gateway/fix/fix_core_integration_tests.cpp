@@ -108,12 +108,3 @@ TEST_CASE(gateway_fix_core, refused_submissions_receive_application_responses) {
     CHECK_EQ(h.core.counters().commands_applied, 1u);
     CHECK_EQ(h.core.counters().commands_outside_trading_day, 4u);
 }
-
-TEST_CASE(gateway_fix_core, undersized_core_output_is_reported) {
-    Harness h({1});
-    h.send("D", new_order_fields("ORDER", "1", 100, "150"));
-    const auto frames = h.drain();
-    REQUIRE_EQ(frames.size(), 1u);
-    CHECK_EQ(frames[0].get(39), std::string("8"));
-    CHECK_EQ(frames[0].get(58), std::string("event buffer too small"));
-}

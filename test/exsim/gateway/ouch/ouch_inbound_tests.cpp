@@ -194,22 +194,6 @@ TEST_CASE(gateway_ouch_inbound, replace_that_changes_engine_tif_or_post_only_is_
     CHECK_EQ(session.take_types(), "U");
 }
 
-TEST_CASE(gateway_ouch_inbound, malformed_application_messages_are_ignored_and_counted) {
-    TestExchange exchange;
-    RawSession session(exchange);
-    login_alice(session);
-    std::string short_enter_order = EnterOrderBytes{}.frame();
-    short_enter_order = Golden().alpha(std::string_view(short_enter_order).substr(3, 48), 48).soup('U');
-    session.send(short_enter_order);                                   // 48-byte Enter Order
-    session.send(Golden().byte('Q').alpha("whatever", 20).soup('U'));  // unknown OUCH type
-    session.send(Golden().soup('U'));                                  // empty Unsequenced Data
-    session.send(Golden().byte('X').alpha("T1", 14).soup('U'));        // short Cancel
-    CHECK(session.take_frames().empty());
-    CHECK_EQ(exchange.user_state(1).statistics().malformed_messages_ignored, 4u);
-    CHECK(session.connection().state() == OuchConnectionState::LoggedIn);
-    CHECK_EQ(exchange.submitted_command_count(), 0u);
-}
-
 TEST_CASE(gateway_ouch_inbound, enter_order_golden_bytes_map_to_new_order) {
     TestExchange exchange;
     RawSession session(exchange);

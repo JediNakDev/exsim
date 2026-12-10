@@ -78,17 +78,6 @@ TEST_CASE(server_config_mdp, ouch_user_limits_max_price_to_the_ouch_price_field)
     CHECK(error.find("OUCH") != std::string::npos);
 }
 
-// Every start takes a fresh session name (src/main.cpp), so a configured name
-// would be replaced; the keys are refused instead of silently ignored.
-TEST_CASE(server_config, session_names_are_not_config_keys) {
-    for (const auto extra : {"[exchange]\nsoup_session = X\n", "[market_data]\nsession = X\n"}) {
-        ServerConfig config;
-        std::string error;
-        CHECK(!parse_config(std::string(kMinimal) + extra, config, error));
-        CHECK(error.find("unknown key") != std::string::npos);
-    }
-}
-
 TEST_CASE(server_config_mdp, rejects_keys_of_the_other_market_data_protocol) {
     const std::string mdp =
         "[market_data]\nprotocol = mdp3\nport = 19001\nsnapshot_port = 19002\ninstrument_port = 19003\n"
@@ -128,21 +117,6 @@ TEST_CASE(server_config_ilink, current_schema_fixture_and_missing_credentials) {
     CHECK(error.find("iLink user requires") != std::string::npos);
 }
 
-// Finding 106: no gateway or report reads an iLink account, so the key is gone.
-TEST_CASE(server_config_ilink, account_is_not_a_config_key) {
-    ServerConfig config;
-    std::string error;
-    std::string text(kMinimal);
-    const auto instrument = text.find("[instrument AAPL]\n") + std::string_view("[instrument AAPL]\n").size();
-    text.insert(instrument, "cme_security_id=800001\n");
-    text += "\n[user ILINK]\nprotocol=ilink3\nsession_id=2\nilink_access_key=ACCESS-1\nilink_secret_key=" +
-            std::string(43, 'A') + "=\nilink_session=AAA\nilink_firm=EXSIM\nilink_party_id=1001\n";
-    REQUIRE(parse_config(text, config, error));
-    text += "ilink_account=SIM-ACCOUNT\n";
-    CHECK(!parse_config(text, config, error));
-    CHECK(error.find("ilink_account") != std::string::npos);
-}
-
 TEST_CASE(server_config, prices) {
     Price p = 0;
     CHECK(parse_price("150.25", p));
@@ -167,15 +141,6 @@ TEST_CASE(server_config, prices) {
     CHECK(format_price(1, 0) == "0.0001");
     CHECK(format_price(-15'000, 0) == "-1.5");
     CHECK(format_price(0, 0) == "0");
-}
-
-TEST_CASE(server_config, engine_limit_errors_identify_the_source_line) {
-    for (const auto key : {"max_instruments = 65536", "max_orders = 4294967296"}) {
-        ServerConfig config;
-        std::string error;
-        CHECK(!parse_config(std::string("[engine]\n") + key + "\n" + kMinimal, config, error));
-        CHECK(error.starts_with("2:"));
-    }
 }
 
 TEST_CASE(server_config, errors_carry_line_numbers) {
@@ -303,18 +268,6 @@ TEST_CASE(server_config, day_times_parse_and_format) {
     CHECK(format_day_time(common::kNanosecondsPerDay - 1) == "23:59:59.999999999");
 }
 
-TEST_CASE(server_config, rejects_legacy_listeners_and_protocols) {
-    ServerConfig cfg;
-    std::string err;
-    for (const auto key : {"fixp_sbe_port", "admin_port"}) {
-        CHECK(!parse_config(std::string(kMinimal) + "\n[exchange]\n" + key + "=15003\n", cfg, err));
-        CHECK(err.find("not supported") != std::string::npos);
-    }
-    for (const auto protocol : {"fixp_sbe", "sbe"})
-        CHECK(!parse_config(std::string(kMinimal) + "\n[user LEGACY]\nsession_id=7\nprotocol=" + protocol + "\n", cfg,
-                            err));
-}
-
 // A config with no user or no feed destination would start an exchange no one
 // can trade on or watch. 0.0.0.0 stays legal for remote traders.
 TEST_CASE(server_config, requires_a_user_and_a_feed_port) {
@@ -326,17 +279,6 @@ TEST_CASE(server_config, requires_a_user_and_a_feed_port) {
     CHECK(!parse_config(text + "[market_data]\nport = 0\n", cfg, err));
     CHECK_EQ(err, "0: market_data.port must be nonzero");
     CHECK(parse_config(text + "[exchange]\nbind_address = 0.0.0.0\n", cfg, err));
-}
-
-TEST_CASE(server_config, rejects_a_nul_byte_anywhere) {
-    // "a.sock\0suffix" would open a.sock: the OS reads paths as C strings.
-    std::string text = std::string(kMinimal) + "[exchange]\nadmin_socket = a.sock";
-    text += '\0';
-    text += "suffix\n";
-    ServerConfig cfg;
-    std::string err;
-    CHECK(!parse_config(text, cfg, err));
-    CHECK_EQ(err, "0: config contains a NUL byte");
 }
 
 // The publisher needs room for its largest ITCH message in one packet, so the

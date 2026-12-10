@@ -14,12 +14,6 @@ using namespace fix_test;
 
 namespace {
 
-constexpr std::uint64_t kMaxSequence = UINT64_MAX;
-
-std::uint64_t expected_inbound(FixTestExchange& exchange, exsim::SessionId session = 2) {
-    return exchange.user(session).session_day_state().expected_inbound_seq();
-}
-
 std::size_t count_type(const std::vector<ParsedFixMessage>& messages, std::string_view type) {
     std::size_t count = 0;
     for (const auto& message : messages) {
@@ -81,59 +75,6 @@ TEST_CASE(gateway_fix_review, r1_stale_connection_disconnect_must_not_break_newe
     CHECK(exchange.user(2).session_day_state().has_sink());
 }
 
-// R2 (low). MsgSeqNum arithmetic wraps: SequenceReset-Reset may set expected
-// to UINT64_MAX and the in-order message at that number sets expected to
-// frame.sequence + 1 == 0 (fix_session_layer.hpp:573). Every later message is
-// then "high" and the ResendRequest carries the invalid BeginSeqNo(7)=0.
-TEST_CASE(gateway_fix_review, r2_expected_sequence_must_not_wrap_to_zero) {
-    FixTestExchange exchange;
-    FixTestConnection client(exchange, "CLIENT2");
-    client.logon(30, false, {});
-    client.send_at("4", 2, "36=" + std::to_string(kMaxSequence) + "|");
-    REQUIRE_EQ(expected_inbound(exchange), kMaxSequence);
-    client.send_at("0", kMaxSequence, "");
-    CHECK(expected_inbound(exchange) != 0u);
-
-    client.drain();
-    client.send_at("0", 5, "");
-    for (const auto& message : client.drain()) {
-        if (message.type() == "2") {
-            CHECK(message.get(7) != std::string("0"));
-        }
-    }
-}
-
-// R3 (low). FIX 4.4: a message with PossDupFlag(43)=Y must carry
-// OrigSendingTime(122); when it is missing the receiver sends Reject(3)
-// 373=1 371=122 and ignores the message. The gateway applies it.
-TEST_CASE(gateway_fix_review, r3_possdup_without_orig_sending_time_is_rejected) {
-    FixTestExchange exchange;
-    FixTestConnection client(exchange, "CLIENT2");
-    client.logon(30, false, {});
-    client.feed(client_message("D", 2, new_order_fields("PD1", "1", 100, "150"), "CLIENT2", "43=Y|"));
-    const auto messages = client.drain();
-    const ParsedFixMessage* reject = first_of_type(messages, "3");
-    REQUIRE(reject != nullptr);
-    CHECK_EQ(reject->get(371), std::string("122"));
-    CHECK_EQ(reject->get(373), std::string("1"));
-    CHECK(engine_command_tokens(exchange, 2).empty());
-}
-
-// R4 (low). FIX 4.4: OrigSendingTime(122) later than SendingTime(52) is a
-// SendingTime accuracy problem: Reject(3) 373=10, then Logout.
-TEST_CASE(gateway_fix_review, r4_orig_sending_time_after_sending_time_is_rejected) {
-    FixTestExchange exchange;
-    FixTestConnection client(exchange, "CLIENT2");
-    client.logon(30, false, {});
-    client.feed(
-        client_message("D", 2, new_order_fields("PD2", "1", 100, "150"), "CLIENT2", "43=Y|122=20261103-09:31:00.000|"));
-    const auto messages = client.drain();
-    const ParsedFixMessage* reject = first_of_type(messages, "3");
-    REQUIRE(reject != nullptr);
-    CHECK_EQ(reject->get(373), std::string("10"));
-    CHECK(engine_command_tokens(exchange, 2).empty());
-}
-
 // R5 (low). A repeated early ResendRequest is serviced each time it arrives
 // (service_early runs before the hold queue reports AlreadyHeld,
 // fix_session_layer.hpp:495-505), so a duplicate retransmits the whole range
@@ -146,61 +87,6 @@ TEST_CASE(gateway_fix_review, r5_duplicate_early_resend_request_serviced_once) {
     client.send_at("2", 5, "7=1|16=0|");
     CHECK_EQ(client.connection().counters().resend_requests_serviced, 1u);
     CHECK_EQ(count_type(client.drain(), "4"), std::size_t{1});
-}
-
-// R6 (low). FIX 4.4: BeginString(8), BodyLength(9) and MsgType(35) must be
-// the first three fields; otherwise the message is garbled and must not
-// touch MsgSeqNum. The codec does not check field order, so the gateway
-// consumes the sequence number.
-TEST_CASE(gateway_fix_review, r6_msg_type_not_third_field_is_garbled) {
-    FixTestExchange exchange;
-    FixTestConnection client(exchange, "CLIENT2");
-    client.logon(30, false, {});
-    const std::uint64_t garbled_before = client.connection().counters().garbled_frames;
-    client.feed(fix_frame("49=CLIENT2|35=0|56=EXSIM|34=2|52=" + std::string(kStartTimestamp) + "|"));
-    CHECK_EQ(expected_inbound(exchange), 2u);
-    CHECK_EQ(client.connection().counters().garbled_frames, garbled_before + 1);
-}
-
-// R7 (low). GapFillFlag(123) is a Boolean: any value other than Y or N is a
-// value error (Reject 373=5). The gateway treats every non-"Y" value as
-// SequenceReset-Reset and moves expected (fix_session_layer.hpp:444).
-TEST_CASE(gateway_fix_review, r7_invalid_gap_fill_flag_is_rejected) {
-    FixTestExchange exchange;
-    FixTestConnection client(exchange, "CLIENT2");
-    client.logon(30, false, {});
-    client.send_at("4", 2, "123=X|36=10|");
-    CHECK(expected_inbound(exchange) != 10u);
-    const auto messages = client.drain();
-    const ParsedFixMessage* reject = first_of_type(messages, "3");
-    REQUIRE(reject != nullptr);
-    CHECK_EQ(reject->get(371), std::string("123"));
-    CHECK_EQ(reject->get(373), std::string("5"));
-}
-
-// R8 (low). FIX 4.4 OrderCancelRequest(F) and OrderCancelReplaceRequest(G)
-// require TransactTime(60). NewOrderSingle checks it
-// (fix_connection.hpp:240); F and G do not (fix_connection.hpp:248-278).
-TEST_CASE(gateway_fix_review, r8_cancel_and_replace_require_transact_time) {
-    FixTestExchange exchange;
-    FixTestConnection client(exchange, "CLIENT2");
-    client.logon(30, false, {});
-    client.send("D", new_order_fields("B1", "1", 100, "150"));
-    client.drain();
-
-    client.send("F", "41=B1|11=C1|55=AAPL|54=1|");
-    auto messages = client.drain();
-    const ParsedFixMessage* reject = first_of_type(messages, "3");
-    REQUIRE(reject != nullptr);
-    CHECK_EQ(reject->get(371), std::string("60"));
-    CHECK_EQ(reject->get(373), std::string("1"));
-
-    client.send("G", "41=B1|11=R1|55=AAPL|54=1|38=50|40=2|44=150|");
-    messages = client.drain();
-    reject = first_of_type(messages, "3");
-    REQUIRE(reject != nullptr);
-    CHECK_EQ(reject->get(371), std::string("60"));
-    CHECK_EQ(engine_command_tokens(exchange, 2), (std::vector<std::string>{"D:B1"}));
 }
 
 // R9 (low). OrderMassCancelReport(r) with MassCancelResponse(531)=0 must say

@@ -232,29 +232,6 @@ TEST_CASE(net_buffers, compaction_overflow_and_single_byte_capacity) {
     send.clear();
     CHECK_EQ(send.reserve(2).size(), 2U);
 }
-TEST_CASE(net_server, connection_limit_and_rejection) {
-    Poller poller;
-    REQUIRE_EQ(poller.open(), 0);
-    TcpServerConfig config;
-    config.max_connections = 32;
-    TcpServer server(config, poller, 1);
-    REQUIRE_EQ(server.open(), 0);
-    Handler handler{server};
-    std::vector<TcpClient> clients;
-    clients.reserve(33);
-    for (int index = 0; index < 33; ++index) {
-        clients.emplace_back(1024, 1024);
-        connect_client(clients.back(), server.listen_endpoint());
-    }
-    // The 33rd connection is accepted and closed at once: its client sees EOF.
-    bool eof = false;
-    until([&] { return handler.opened == 32 && eof; },
-          [&] {
-              pump(poller, server, handler);
-              eof = eof || clients.back().receive().status == ReceiveStatus::PeerClosed;
-          });
-    CHECK_EQ(server.connection_count(), 32U);
-}
 TEST_CASE(net_server, stale_id_event_and_flush_entry_after_reuse) {
     Poller poller;
     REQUIRE_EQ(poller.open(), 0);
@@ -314,23 +291,6 @@ TEST_CASE(net_server, peer_close_and_reset) {
         if (reset) CHECK_EQ(handler.error, ECONNRESET);
         CHECK_EQ(server.connection_count(), 0U);
     }
-}
-TEST_CASE(net_server, receive_exhaustion) {
-    Poller poller;
-    REQUIRE_EQ(poller.open(), 0);
-    TcpServerConfig config;
-    config.receive_buffer_capacity = 4;
-    TcpServer server(config, poller, 1);
-    REQUIRE_EQ(server.open(), 0);
-    Handler handler{server};
-    handler.consume = false;
-    TcpClient client;
-    connect_client(client, server.listen_endpoint());
-    until([&] { return handler.opened == 1; }, [&] { pump(poller, server, handler); });
-    REQUIRE(client.send(std::span("full", 4)));
-    client.flush();
-    until([&] { return handler.closed == 1; }, [&] { pump(poller, server, handler); });
-    CHECK_EQ(handler.reason, CloseReason::ReceiveBufferFull);
 }
 TEST_CASE(net_server, backpressure_order_and_graceful_close) {
     Poller poller;

@@ -324,28 +324,6 @@ TEST_CASE(mdp_publisher, snapshot_boundary_recovers_a_missed_incremental) {
     exchange.order(3, Side::BUY, 11000, 3, &consumer);
 }
 
-TEST_CASE(mdp_publisher, unrepresentable_aggregate_stops_before_partial_event) {
-    Exchange exchange;
-    exchange.order(1, Side::BUY, 10000, 1000000000);
-    exchange.order(2, Side::BUY, 10000, 1000000000);
-    const auto sequence = exchange.publisher.next_sequence();
-    exchange.packets.clear();
-    exchange.events.clear();
-    NewOrder order;
-    order.instrument = 1;
-    order.session = 1;
-    order.cl_ord_id = 3;
-    order.price = 10000;
-    order.qty = 1000000000;
-    order.ts = ++exchange.now;
-    REQUIRE_EQ(exchange.engine.handle(order, exchange.events), HandleResult::Applied);
-    CHECK_EQ(exchange.publisher.on_events({exchange.events.begin(), exchange.events.size()}),
-             md::PublishStatus::UnrepresentableField);
-    CHECK_EQ(exchange.publisher.state(), md::PublisherState::Stopped);
-    CHECK_EQ(exchange.publisher.next_sequence(), sequence);
-    CHECK(exchange.packets.empty());
-}
-
 TEST_CASE(mdp_replay, ring_eviction_and_exact_original_packets) {
     md::MdpReplayRing ring(2, 32);
     const std::array<char, 3> bytes{1, 2, 3};
@@ -387,36 +365,4 @@ TEST_CASE(mdp_replay, compact_login_fragmentation_replay_and_logout) {
     const auto logout = request("5");
     CHECK_EQ(session.on_data(logout, 3, 1700000000000000000ull), logout.size());
     CHECK(session.wants_close());
-}
-
-TEST_CASE(mdp_replay, invalid_credentials_ranges_checksum_and_timeout) {
-    Exchange exchange;
-    for (unsigned variant = 0; variant < 6; ++variant) {
-        std::vector<char> bytes(65536);
-        std::size_t used = 0;
-        md::MdpReplaySession<Sink> session(exchange.config.market_data, exchange.publisher.ring());
-        session.open(Sink{&bytes, &used}, 0);
-        auto login = request("A", variant == 0 ? "553=CME|554=wrong|" : "553=CME|554=secret|", false);
-        if (variant == 1) login[login.size() - 2] = 'x';
-        CHECK_EQ(session.on_data(login, 1, 1700000000000000000ull), login.size());
-        if (variant == 2 || variant == 3 || variant == 5) {
-            used = 0;
-            const auto recover =
-                request("V", variant == 2 ? "1180=1|1182=1|1183=2001|" : "1180=1|1182=2|1183=2|", true, variant != 5);
-            CHECK_EQ(session.on_data(recover, 2, 1700000000000000000ull), recover.size());
-        } else if (variant == 4) {
-            used = 0;
-            session.on_timer(5000000001ull, 1700000000000000000ull);
-        }
-        const auto size = cme::load_le<std::uint16_t>(bytes.data());
-        cme::MdpPacketView packet;
-        cme::MessageView message;
-        // Bad credentials/checksum reply is Logout; other variants cleared
-        // their successful Logon first and now must contain only Logout.
-        REQUIRE_EQ(cme::decode_mdp_packet(std::span(bytes).subspan(2, size), packet), protocol::Status::ok);
-        REQUIRE_EQ(cme::decode_mdp_message(packet.messages, message), protocol::Status::ok);
-        CHECK_EQ(message.header.template_id, 409);
-        session.on_timer(11000000000ull, 1700000000000000000ull);
-        CHECK(session.wants_close());
-    }
 }

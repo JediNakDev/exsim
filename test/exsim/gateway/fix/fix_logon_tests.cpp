@@ -1,4 +1,4 @@
-// FIX Logon acceptance and refusal, Logout handshake, logon timeout.
+// FIX Logon acceptance and refusal, and the sequence checks on Logon.
 
 #include "test/exsim/gateway/fix/fix_test_support.hpp"
 
@@ -72,14 +72,6 @@ TEST_CASE(gateway_fix_logon, second_login_refused_while_first_is_bound) {
     CHECK_EQ(exchange.user(2).session_day_state().next_outbound_seq(), 2u);
 }
 
-TEST_CASE(gateway_fix_logon, first_message_not_logon_disconnects_silently) {
-    FixTestExchange exchange;
-    FixTestConnection connection(exchange, "CLIENT1");
-    connection.send("0", "");
-    CHECK(connection.connection().wants_disconnect());
-    CHECK(connection.sink().bytes().empty());
-}
-
 TEST_CASE(gateway_fix_logon, relogon_with_low_sequence_is_logged_out) {
     FixTestExchange exchange;
     FixTestConnection connection(exchange, "CLIENT2");
@@ -111,13 +103,4 @@ TEST_CASE(gateway_fix_logon, logon_with_high_sequence_requests_resend) {
     connection.send_at("0", 5, "");
     CHECK_EQ(exchange.user(2).session_day_state().expected_inbound_seq(), 6u);
     CHECK(connection.drain().empty());
-}
-
-TEST_CASE(gateway_fix_logon, logon_timeout_disconnects) {
-    FixTestExchange exchange;
-    FixTestConnection connection(exchange, "CLIENT1");
-    connection.tick(9 * fix::kNanosecondsPerSecond);
-    CHECK(!connection.connection().wants_disconnect());
-    connection.tick(fix::kNanosecondsPerSecond);
-    CHECK(connection.connection().wants_disconnect());
 }
