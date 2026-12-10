@@ -7,14 +7,12 @@
 //   * FixSessionSettings: session bounds and timer policy
 //   * FixFieldReader: typed inbound field access that remembers the first
 //     problem as a session Reject(3) reason (373) and reference tag (371)
-//   * stream resynchronisation helpers for garbled input
 // Nothing in this header allocates.
 
 #include "protocol/fix44.hpp"
 #include "gateway/byte_sink.hpp"
 #include "common/types.hpp"
 
-#include <algorithm>
 #include <array>
 #include <concepts>
 #include <cstddef>
@@ -43,14 +41,11 @@ inline constexpr std::size_t kMaxOutboundMessageBytes = 2048;
 // A PossDup resend adds 43=Y and 122=<timestamp> to a stored message.
 inline constexpr std::size_t kMaxResentMessageBytes = kMaxOutboundMessageBytes + 64;
 inline constexpr std::size_t kParserFieldCapacity = 64;
-// Highest MsgSeqNum(34) a session accepts: consuming it sets the expected
-// sequence to kMaxMsgSeqNum + 1, which must not wrap to 0.
-inline constexpr std::uint64_t kMaxMsgSeqNum = UINT64_MAX - 1;
 
 using FixParser = fix44::Parser<kParserFieldCapacity>;
 
 struct FixSessionSettings {
-    std::size_t max_inbound_message_bytes = 4096;  // larger frames are garbled
+    std::size_t max_inbound_message_bytes = 4096;  // a larger frame ends the session
     std::size_t held_inbound_message_slots = 16;   // early (high MsgSeqNum) messages kept for in-order replay
     std::uint64_t max_heartbeat_interval_seconds = 300;
     Timestamp logon_timeout_ns = 10 * kNanosecondsPerSecond;
@@ -65,8 +60,6 @@ enum class SessionRejectReason : std::uint8_t {
     TagSpecifiedWithoutValue = 4,
     ValueIsIncorrect = 5,
     IncorrectDataFormat = 6,
-    CompIdProblem = 9,
-    SendingTimeAccuracyProblem = 10,
     InvalidMsgType = 11,
     TagAppearsMoreThanOnce = 13,
     Other = 99,
@@ -214,20 +207,6 @@ private:
     bool has_problem_ = false;
 };
 
-// "8=FIX.4.4<SOH>9=", the only valid start of a FIX 4.4 frame.
-inline constexpr std::string_view kFrameStartPattern{
-    "8=FIX.4.4\001"
-    "9=",
-    12};
-
-// True when MsgType(35) is the third field, right after BeginString(8) and
-// BodyLength(9). `frame` must start with kFrameStartPattern.
-[[nodiscard]] inline bool msg_type_is_third_field(std::span<const char> frame) noexcept {
-    const std::string_view text(frame.data(), frame.size());
-    const std::size_t body_length_end = text.find(fix44::soh, kFrameStartPattern.size());
-    return body_length_end != std::string_view::npos && text.substr(body_length_end + 1, 3) == "35=";
-}
-
 // True for every MsgType(35) the FIX 4.4 specification defines (whether or
 // not this gateway supports it) and for user-defined types ("U" followed by
 // at least one character). Anything else is an invalid MsgType (373=11).
@@ -244,34 +223,6 @@ inline constexpr std::string_view kFrameStartPattern{
         return type[1] >= 'A' && type[1] <= 'H';
     }
     return type.size() >= 2 && type[0] == 'U';
-}
-
-// First position >= from where a frame may start: a full pattern match, or a
-// partial match that runs into the end of `bytes` (more input may complete
-// it). Returns bytes.size() when there is neither.
-[[nodiscard]] inline std::size_t find_frame_start(std::span<const char> bytes, std::size_t from) noexcept {
-    for (std::size_t position = from; position < bytes.size(); ++position) {
-        if (bytes[position] != '8') {
-            continue;
-        }
-        const std::size_t comparable = std::min(bytes.size() - position, kFrameStartPattern.size());
-        if (std::memcmp(bytes.data() + position, kFrameStartPattern.data(), comparable) == 0) {
-            return position;
-        }
-    }
-    return bytes.size();
-}
-
-// Position of a complete "<SOH>8=FIX.4.4<SOH>9=" inside `bytes` (the start of
-// a later frame swallowed by a corrupt BodyLength), or 0 when there is none.
-[[nodiscard]] inline std::size_t find_embedded_frame_start(std::span<const char> bytes) noexcept {
-    for (std::size_t position = 1; position + kFrameStartPattern.size() <= bytes.size(); ++position) {
-        if (bytes[position - 1] == fix44::soh &&
-            std::memcmp(bytes.data() + position, kFrameStartPattern.data(), kFrameStartPattern.size()) == 0) {
-            return position;
-        }
-    }
-    return 0;
 }
 
 // Value of the first "<SOH>tag=" field in a frame, without a full parse

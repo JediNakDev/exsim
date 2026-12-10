@@ -69,16 +69,15 @@ make bench-wire ARGS="--orders=100000 --window=64 --core=2 --csv=output/wire.csv
 `bench-wire` builds `exsim_exchanged` and `exsim_wire_bench` with the bench
 flags into `BENCH_BUILD` and runs the client. It needs no Google Benchmark. Run
 the client by its path, as `make bench-wire` does: it works in the folder of
-that path, without following symlinks, and a bare name found on `PATH` is a
-usage error. There it writes `wire_latency.conf` (one instrument in continuous
+that path, without following symlinks. There it writes `wire_latency.conf` (one instrument in continuous
 trading, no journal, no admin socket) and starts `exsim_exchanged --config` as
 a child. It logs in one OUCH 4.2 user over loopback TCP and reads the ITCH 5.0
 feed as MoldUDP64 unicast to 127.0.0.1. The report's last lines name the
 exchange it started and the CSV. There is no benchmark-only code in `src/`.
 
 Each workload runs once with one order in flight and, unless `--window=1`,
-once with `--window` (default 64) in flight, `--orders` (default 50,000, at most
-10^9) timed orders per pass, all on one exchange and one OUCH session:
+once with `--window` (default 64) in flight, `--orders` (default 50,000)
+timed orders per pass, all on one exchange and one OUCH session:
 
 - `rest`: buys at $100.00 that rest. The feed message is the ITCH Add Order.
 - `cross`: untimed sells at $150.00 rest first, then each timed buy at $150.00
@@ -127,8 +126,8 @@ Known limits:
 - One run at a time per build folder: runs share `wire_latency.conf`.
 - The config pre-faults a session store of about 1,280 bytes per order, 64 MB
   at the default `--orders`.
-- Unusual launchers are not handled. stdout and stderr must be open at start,
-  and a stderr that no one reads fails the run after 10 s. A signal the
+- Unusual launchers are not handled. A stderr that no one reads fails the run
+  after 10 s. A signal the
   launcher blocks stays blocked, and one it ignores, as `nohup` ignores SIGHUP,
   stays ignored until just before the exchange starts. A `--csv` that names
   `wire_latency.conf` fails the run, and `--csv=/dev/stdout` puts the CSV rows

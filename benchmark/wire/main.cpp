@@ -33,7 +33,6 @@
 #include "utils/stats.hpp"
 
 #include <arpa/inet.h>
-#include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <signal.h>
@@ -497,12 +496,8 @@ void add_rows(std::vector<std::pair<std::string, bench::Stats>>& rows, const cha
 }  // namespace
 
 int main(int argc, char** argv) {
-    // It starts the exchange next to it, so a bare name, found on PATH, would start the current folder's.
-    if (std::string_view(argv[0]).find('/') == std::string_view::npos) {
-        std::fprintf(stderr, "exsim_wire_bench: run it by its path, as build/bench/exsim_wire_bench\n");
-        return 2;
-    }
-    // Not normalized: "link/.." must reach the same folder the OS reached for this binary.
+    // The exchange binary sits next to this one. Not normalized: "link/.." must reach the same folder the OS reached
+    // for this binary.
     const std::filesystem::path directory = std::filesystem::absolute(argv[0]).parent_path();
     std::size_t orders = 50'000;
     std::size_t window = 64;
@@ -512,8 +507,7 @@ int main(int argc, char** argv) {
         const std::string_view arg = argv[i];
         bool ok = true;
         if (arg.starts_with("--orders=")) {
-            // The cap keeps the config arithmetic from overflowing; the exchange checks its own limits.
-            ok = parse_number(arg.substr(9), orders) && orders > 0 && orders <= 1'000'000'000;
+            ok = parse_number(arg.substr(9), orders) && orders > 0;
         } else if (arg.starts_with("--window=")) {
             ok = parse_number(arg.substr(9), window) && window > 0;
         } else if (arg.starts_with("--core=")) {
@@ -529,12 +523,6 @@ int main(int argc, char** argv) {
         }
     }
 
-    // A file opened later would take the number of a closed stdout or stderr, and the report or an error
-    // would go into it.
-    if (::fcntl(STDOUT_FILENO, F_GETFD) < 0 || ::fcntl(STDERR_FILENO, F_GETFD) < 0) {
-        std::fprintf(stderr, "exsim_wire_bench: stdout and stderr must be open\n");
-        return 1;
-    }
     try {
         WireClient client;
         const std::string binary = (directory / "exsim_exchanged").string();

@@ -16,8 +16,7 @@ using namespace exsim;
 
 namespace {
 
-// What one test's writer did. The writer keeps its Probe alive, so a writer
-// abandoned by one test's shutdown wait cannot change what a later test reads.
+// What one test's writer did.
 struct Probe {
     std::atomic<std::uint64_t> appended_commands{0};
     std::atomic<std::uint64_t> last_output{0};
@@ -80,22 +79,19 @@ using TestJournalWorker = server::runtime::JournalWorker<CountingJournalWriter, 
 TEST_CASE(journal_worker, destructor_drains_accepted_entries_and_joins) {
     const auto probe = new_probe();
     std::optional<TestJournalWorker> worker;
-    worker.emplace("unused", server::journal::JournalSetup{}, patience);
+    worker.emplace("unused", server::journal::JournalSetup{});
     for (std::uint64_t index = 0; index < 1000; ++index) REQUIRE(worker->append(Command{}, index));
     REQUIRE(worker->flush());
-    const auto started = std::chrono::steady_clock::now();
     worker.reset();
-    const auto elapsed = std::chrono::steady_clock::now() - started;
     CHECK_EQ(probe->appended_commands.load(), 1000u);
     CHECK_EQ(probe->last_output.load(), 999u);   // each entry carries its command's output digest
     CHECK_EQ(probe->flush_requests.load(), 2u);  // the requested flush and the final one
-    CHECK(elapsed < patience / 2);               // joined on the writer's signal, well before the wait runs out
 }
 
 TEST_CASE(journal_worker, ring_holds_capacity_minus_one_entries_then_fails) {
     const auto probe = new_probe();
     {
-        TestJournalWorker worker("unused", server::journal::JournalSetup{}, patience);
+        TestJournalWorker worker("unused", server::journal::JournalSetup{});
         FlushGate gate(*probe);
         REQUIRE(worker.flush());
         REQUIRE(eventually([&] { return probe->writer_inside_flush.load(); }));

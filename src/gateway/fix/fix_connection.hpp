@@ -138,7 +138,7 @@ private:
         const std::uint64_t heartbeat_seconds = reader.required_uint(108);
         const char reset_sequence = reader.optional_char(141, "YN", 'N');
         const std::string_view password = reader.optional_text(554);
-        if (!reader.ok() || sequence == 0 || sequence > kMaxMsgSeqNum || encrypt_method != 0 ||
+        if (!reader.ok() || sequence == 0 || encrypt_method != 0 ||
             heartbeat_seconds > this->settings_.max_heartbeat_interval_seconds ||
             target != directory_.exchange_comp_id()) {
             return this->request_disconnect();

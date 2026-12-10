@@ -93,7 +93,6 @@ int main(int argc, char** argv) {
                 runtime.request_shutdown();
             }
             runtime.poll_once();
-            admin.on_timer(exsim::common::monotonic_ns());
         }
         // A harness that checks the exit status must not take an incomplete journal for a whole one.
         if (runtime.core().journal_state() == exsim::server::JournalState::Failed) {

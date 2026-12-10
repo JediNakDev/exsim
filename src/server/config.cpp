@@ -188,9 +188,6 @@ struct Parser {
         if (k == "ouch_port") return parse_uint(v, x.ouch_port) || bad_value(k, v);
         if (k == "fix_port") return parse_uint(v, x.fix_port) || bad_value(k, v);
         if (k == "ilink_port") return parse_uint(v, x.ilink_port) || bad_value(k, v);
-        if (k == "fixp_sbe_port")
-            return fail("exchange.fixp_sbe_port is not supported: the legacy FIXP/SBE gateway was removed");
-        if (k == "admin_port") return fail("exchange.admin_port is not supported: runtime commands use admin_socket");
         if (k == "admin_socket") {
             x.admin_socket = std::string(v);
             return true;
@@ -588,8 +585,6 @@ std::string format_day_time(Timestamp ns_since_midnight) {
 bool parse_config(std::string_view text, ServerConfig& out, std::string& error) {
     ServerConfig cfg{};
     Parser p{cfg, error};
-    // Paths reach the OS as C strings, which would end at a NUL and name another file.
-    if (text.find('\0') != std::string_view::npos) return p.fail("config contains a NUL byte");
     while (!text.empty()) {
         const std::size_t nl = text.find('\n');
         std::string_view line = text.substr(0, nl);

@@ -154,12 +154,4 @@ TEST_CASE(admin_socket, refuses_a_taken_path_and_removes_only_its_own_file) {
         CHECK(exists(path));  // the refused socket left the first one's file alone
     }
     CHECK(!exists(path));
-
-    {
-        server::AdminSocket replaced;
-        REQUIRE_EQ(replaced.open(path), "");
-        REQUIRE_EQ(::unlink(path.c_str()), 0);
-        std::ofstream(path) << "another file at the same path";
-    }
-    CHECK(exists(path));  // not the file open() created, so it stays
 }

@@ -5,11 +5,10 @@
 #include <bit>
 #include <span>
 namespace exsim::server::journal {
-// Schema 3: the header records max_level_qty after max_orders. Each record holds
-// a command (tag, then active fields, each an unsigned 64-bit big-endian slot;
-// signed prices use their two's-complement bit pattern) and the output_digest of
-// the events it produced.
-inline constexpr std::uint64_t kSchema = 3;
+// Schema 4: no checksums. Each record holds a command (tag, then active fields,
+// each an unsigned 64-bit big-endian slot; signed prices use their two's-complement
+// bit pattern) and the output_digest of the events it produced.
+inline constexpr std::uint64_t kSchema = 4;
 inline void store64(unsigned char* p, std::uint64_t v) noexcept {
     for (unsigned i = 0; i < 8; ++i) p[i] = static_cast<unsigned char>(v >> (56 - 8 * i));
 }
@@ -17,14 +16,6 @@ inline std::uint64_t load64(const unsigned char* p) noexcept {
     std::uint64_t v = 0;
     for (unsigned i = 0; i < 8; ++i) v = (v << 8) | p[i];
     return v;
-}
-inline std::uint64_t hash_bytes(std::span<const unsigned char> bytes,
-                                std::uint64_t h = 14695981039346656037ull) noexcept {
-    for (auto b : bytes) {
-        h ^= b;
-        h *= 1099511628211ull;
-    }
-    return h;
 }
 // Tag, then every active field, zero padded to the largest event.
 template <class T>
@@ -40,8 +31,8 @@ std::array<unsigned char, 264> encode(const T& value) noexcept {
 }
 // Digest of the events one command produced: the event count, then each event's type and
 // fields, folded one 64-bit word at a time with the xxHash64 round (hand-rolled: one line,
-// no dependency). The reactor pays two multiplies per field where hash_bytes would pay
-// eight. Each round is a bijection of the running value and of the word, so one differing
+// no dependency). The reactor pays two multiplies per field where byte-wise FNV-1a would
+// pay eight. Each round is a bijection of the running value and of the word, so one differing
 // field always changes the digest; the rotation stops top-bit changes from cancelling in
 // pairs, as they did with word-wise FNV-1a. The count comes first because zero words leave
 // a zero running value at zero, which hid an extra all-zero Accepted event (tag 0).
